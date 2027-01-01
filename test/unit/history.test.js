@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-for (const lib of ['palettes', 'border', 'size', 'float', 'presets', 'history']) await import(`../../extension/lib/${lib}.js`);
+for (const lib of ['palettes', 'border', 'size', 'float', 'copy', 'presets', 'history']) await import(`../../extension/lib/${lib}.js`);
 
 const { create, current, push, go, restore, name } = globalThis.TDM.history;
 const edit = (props, more) => ({ id: 'a', selector: '.a', path: '', enabled: true, props, css: '', ...more });

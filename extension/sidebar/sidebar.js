@@ -1,4 +1,4 @@
-const { presets, border, float, size, rules, store, paletteFile, history } = TDM;
+const { presets, border, float, size, rules, store, paletteFile, history, copy } = TDM;
 const $ = (id) => document.getElementById(id);
 
 const MAIN_COLORS = { 'background-color': 'Background', color: 'Text', 'border-color': 'Border' };
@@ -535,8 +535,84 @@ function ratioRow(target) {
   return row;
 }
 
-// The element as a small window: drag it to move, its corner to resize. In a popout's case the frame is the browser window.
+// While something is dragged the page follows, but no faster than it can. One drag is one step in the history.
+function applyLive(commit) {
+  let latest = null;
+  let busy = null;
+  dragging = true;
+  const run = async () => {
+    while (latest && edit) {
+      const next = latest;
+      latest = null;
+      await commit(next);
+      await new Promise((done) => setTimeout(done, 40));
+    }
+    busy = null;
+  };
+  return {
+    push(next) {
+      latest = next;
+      busy ||= run();
+    },
+    async end() {
+      await busy;
+      dragging = false;
+      if (series) series.until = 0;
+    },
+  };
+}
+
+function movedBox(target, start, x, y) {
+  const next = { ...start, left: start.left + x, top: start.top + y };
+  if (!float.isPopout(target.props)) return next;
+  next.left = Math.max(0, Math.min(next.left, start.view.width - start.width));
+  next.top = Math.max(0, Math.min(next.top, start.view.height - start.height));
+  return next;
+}
+
+const moveBox = (target, start, next) => target.change((props) => (float.isPopout(props) ? float.move(props, float.sides(next, next.view))
+  : shiftTo(target, props, Math.round(start.shift[0] + next.left - start.left), Math.round(start.shift[1] + next.top - start.top))), 'move');
+
+// The selected element is dragged on the page, see letDrag in content/picker.js.
+let pageDrag = null; // { x, y, ready, apply, live }
+async function onPageDrag({ phase, x, y }) {
+  if (phase === 'start') {
+    if (dragging || !edit || !picked) return;
+    const drag = { x: 0, y: 0 };
+    pageDrag = drag;
+    const begin = async () => {
+      await onlyPicked('Only the picked element moves, not all similar ones.');
+      await measure();
+      const start = { ...boxOf(onElement), shift: shiftOf(edit.props) };
+      drag.live = applyLive((next) => moveBox(onElement, start, next));
+      drag.apply = () => {
+        const next = movedBox(onElement, start, drag.x, drag.y);
+        picked.now = { left: next.left, top: next.top, width: next.width, height: next.height, view: next.view };
+        redrawStage?.();
+        drag.live.push(next);
+      };
+      drag.apply();
+    };
+    drag.ready = begin();
+    return;
+  }
+  const drag = pageDrag;
+  if (!drag) return;
+  if (phase === 'move') {
+    Object.assign(drag, { x, y });
+    drag.apply?.();
+    return;
+  }
+  pageDrag = null;
+  await drag.ready;
+  await drag.live.end();
+  renderEditor();
+}
+
+// The element as a small window: drag it to move, its corner to resize. The frame is the visible part of the page.
 function stage(target) {
+  const isReal = target === onElement && !!picked; // An action or style in the form is nowhere on the page.
+  const viewport = element('div', { className: 'viewport', hidden: !isReal }, element('span', { textContent: 'viewport' }));
   const ghost = element('div', { className: 'ghost' });
   const text = element('span');
   const corner = element('div', { className: 'corner', title: 'Drag to resize' });
@@ -548,7 +624,7 @@ function stage(target) {
     onHold(button, (e) => shiftBy(target, x * (e.shiftKey ? 1 : 10), y * (e.shiftKey ? 1 : 10)));
     return button;
   });
-  const area = element('div', { className: 'area' }, ghost, mini);
+  const area = element('div', { className: 'area' }, viewport, ghost, mini);
   const box = element('div', { className: 'stage' }, area, ...arrows, text);
   box.dataset.prop = 'move';
   box.setAttribute('role', 'group');
@@ -560,6 +636,8 @@ function stage(target) {
     shiftBy(target, x * (e.shiftKey ? 1 : 10), y * (e.shiftKey ? 1 : 10));
   });
 
+  if (isReal) box.addEventListener('pointerenter', measure); // The page may have been scrolled.
+
   let world = null; // the part of the page that is shown, in its pixels
   const put = (el, { left, top, width, height }) => Object.assign(el.style, {
     left: `${((left + width / 2 - world.left) / world.width) * 100}%`, top: `${((top + height / 2 - world.top) / world.height) * 100}%`,
@@ -570,13 +648,16 @@ function stage(target) {
     const [x, y] = popped ? [0, 0] : shiftOf(target.props);
     const before = { left: now.left - x, top: now.top - y, width: now.width, height: now.height };
     if (!dragging) {
-      if (popped) world = { left: 0, top: 0, width: now.view.width, height: now.view.height };
-      else {
+      if (isReal) {
+        const all = [{ left: 0, top: 0, ...now.view }, now, before];
+        const [left, top] = [Math.min(...all.map((r) => r.left)), Math.min(...all.map((r) => r.top))];
+        world = { left, top, width: Math.max(...all.map((r) => r.left + r.width)) - left, height: Math.max(...all.map((r) => r.top + r.height)) - top };
+        put(viewport, all[0]);
+      } else {
         const half = Math.max(now.width * 0.8 + Math.abs(x), (now.height * 0.8 + Math.abs(y)) * 2, 60);
         world = { left: before.left + before.width / 2 - half, top: before.top + before.height / 2 - half / 2, width: half * 2, height: half };
       }
       area.style.setProperty('--shape', (world.width / world.height).toFixed(4));
-      box.classList.toggle('window', popped);
       ghost.hidden = popped || (!x && !y);
       put(ghost, before);
     }
@@ -592,42 +673,22 @@ function stage(target) {
     e.stopPropagation();
     const start = { ...boxOf(target), shift: shiftOf(target.props), ratio: keepsRatio(target) ? lockedRatio(target) : 0 };
     const scale = world.width / area.clientWidth;
-    let latest = null;
-    let busy = null;
-    dragging = true;
-    const run = async () => {
-      while (latest && edit) {
-        const next = latest;
-        latest = null;
-        await commit(start, next);
-        await new Promise((done) => setTimeout(done, 40));
-      }
-      busy = null;
-    };
+    const live = applyLive((next) => commit(start, next));
     const move = (event) => {
-      latest = toBox(start, (event.clientX - e.clientX) * scale, (event.clientY - e.clientY) * scale);
+      const latest = toBox(start, (event.clientX - e.clientX) * scale, (event.clientY - e.clientY) * scale);
       draw(latest);
-      busy ||= run();
+      live.push(latest);
     };
     const stop = async () => {
       window.removeEventListener('pointermove', move);
       for (const type of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(type, stop);
-      await busy;
-      dragging = false;
-      if (series) series.until = 0;
+      await live.end();
       if (target === onElement) renderProps(); else renderDraft();
     };
     window.addEventListener('pointermove', move);
     for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, stop);
   });
-  drag(mini, (start, x, y) => {
-    const next = { ...start, left: start.left + x, top: start.top + y };
-    if (!float.isPopout(target.props)) return next;
-    next.left = Math.max(0, Math.min(next.left, start.view.width - start.width));
-    next.top = Math.max(0, Math.min(next.top, start.view.height - start.height));
-    return next;
-  }, (start, next) => target.change((props) => (float.isPopout(props) ? float.move(props, float.sides(next, next.view))
-    : shiftTo(target, props, Math.round(start.shift[0] + next.left - start.left), Math.round(start.shift[1] + next.top - start.top))), 'move'));
+  drag(mini, (start, x, y) => movedBox(target, start, x, y), (start, next) => moveBox(target, start, next));
   drag(corner, (start, x, y) => {
     let width = Math.max(10, start.width + x);
     let height = Math.max(10, start.height + y);
@@ -718,15 +779,88 @@ function tile(kind, id, preset, pressed, picture, change = (props) => presets.to
   button.addEventListener('click', async () => {
     if (editing) return openPreset(kind, id);
     if (float.isPopout(preset.props)) await togglePopout(preset);
+    else if (copy.PROP in (preset.props || {})) await toggleCopy(change);
     else await changeEdit((e) => { e.props = change(e.props); });
     renderProps();
     if (float.isPopout(edit.props) || (id === 'stick' && float.kind(edit))) {
       const before = $('status').textContent;
-      $('status').textContent = `${before.startsWith('Only the picked') ? `${before.split('. ')[0].replace(/\.$/, '')}. ` : ''}Hold Ctrl on the page to move or resize it.`;
+      $('status').textContent = `${before.startsWith('Only the picked') ? `${before.split('. ')[0].replace(/\.$/, '')}. ` : ''}${float.isPopout(edit.props) ? 'Point at it' : 'Hold Ctrl on the page'} to move or resize it.`;
     }
     $(TILES[kind]).querySelector(`[data-preset="${id}"]`)?.focus();
   });
   return button;
+}
+
+async function onlyPicked(note) {
+  const { single, frameId = 0 } = picked || {};
+  if (!single || edit.selector === single || !(await send({ type: 'count', selector: edit.selector }, { frameId }) > 1)) return;
+  if (hasChanges(edit)) edit = site.edits.find((e) => e.selector === single) || { ...newEdit(), selector: single };
+  else edit.selector = single;
+  $('status').textContent = note;
+}
+
+const ORDERS = { text: ['A → Z', 'Z → A'], number: ['Lowest first', 'Highest first'], date: ['Oldest first', 'Newest first'] };
+let sortFields = []; // what the entries of the copied element can be sorted by
+
+const ofCopy = (e, id) => e.selector.startsWith(copy.selectorFor(id));
+// The edit that made the copy, if this is the copied element or the copy itself.
+const copySource = () => (copy.read(edit?.props) ? edit : site?.edits.find((e) => copy.read(e.props) && edit?.selector === copy.selectorFor(copy.read(e.props).id)));
+
+async function toggleCopy(change) {
+  if (copy.read(edit.props)) return deleteCopy(edit);
+  if (/^(?:html|body)$/.test(picked?.tag)) {
+    $('status').textContent = 'The whole page cannot be duplicated. Pick something in it.';
+    return;
+  }
+  await onlyPicked('Only the picked element is duplicated, not all similar ones.');
+  await changeEdit((e) => { e.props = { ...change(e.props), [copy.PROP]: copy.write({ id: copy.newId(), order: 'page' }) }; });
+  renderEditor();
+  $('status').textContent ||= 'The copy is right after the original.';
+  $('copy-box').scrollIntoView({ block: 'nearest' });
+}
+
+// Changes made to the copy go with it.
+async function deleteCopy(source) {
+  const { id } = copy.read(source.props);
+  const onCopy = edit !== source;
+  await save(() => {
+    const { [copy.PROP]: gone, ...props } = source.props;
+    source.props = props;
+    site.edits = site.edits.filter((e) => !ofCopy(e, id) && (e !== source || hasChanges(e)));
+    if (onCopy) edit = null;
+  }, 'Copy deleted');
+  renderEditor();
+}
+
+function sortCopy(change) {
+  const source = copySource();
+  return save(() => { source.props = { ...source.props, [copy.PROP]: copy.write({ ...copy.read(source.props), ...change }) }; }).then(renderCopy);
+}
+
+async function renderCopy() {
+  const source = copySource();
+  $('copy-box').hidden = !source;
+  if (!source) return;
+  const draw = () => {
+    const { order, key } = copy.read(source.props);
+    const field = sortFields.find((f) => f.key === key);
+    const names = { text: 'Text', number: 'Number', date: 'Date' };
+    $('copy-sort').replaceChildren(...options([
+      ['page', 'order of the page'], ['reverse', 'reversed'],
+      ...sortFields.map((f) => [f.key, `${names[f.kind]}: “${f.sample}”`]),
+      ...(key && !field ? [[key, 'not on this page']] : []),
+    ], key || order));
+    $('copy-turn').hidden = !key;
+    $('copy-turn').textContent = ORDERS[field?.kind || 'text'][order === 'down' ? 1 : 0];
+    $('copy-turn').title = 'Turn the order around';
+    $('copy-pick').textContent = edit === source ? 'Select the copy' : 'Select the original';
+    $('copy-pick').disabled = !picked;
+  };
+  draw();
+  const found = await send({ type: 'sort-fields', selector: source.selector }, { frameId: picked?.frameId ?? 0 });
+  if (copySource() !== source || !found || JSON.stringify(found) === JSON.stringify(sortFields)) return;
+  sortFields = found;
+  draw();
 }
 
 async function togglePopout(preset) {
@@ -738,12 +872,7 @@ async function togglePopout(preset) {
     await send({ type: 'pick-frame', frameId: picked.frameId });
     return;
   }
-  const { single } = picked || {};
-  if (on && single && edit.selector !== single && await send({ type: 'count', selector: edit.selector }, { frameId: 0 }) > 1) {
-    if (hasChanges(edit)) edit = site.edits.find((e) => e.selector === single) || { ...newEdit(), selector: single };
-    else edit.selector = single;
-    $('status').textContent = 'Only the picked element pops out, not all similar ones.';
-  }
+  if (on) await onlyPicked('Only the picked element pops out, not all similar ones.');
   await changeEdit((e) => {
     e.props = presets.toggle(e.props, preset, picked?.computed);
     if (on && e.props.width === preset.props.width) e.props.width = usualPopout().width;
@@ -1002,6 +1131,7 @@ function renderProps() {
   renderTiles();
   renderSize();
   renderBadges();
+  renderCopy();
   renderCssButtons();
   if (!typing) renderCssHints();
   $('delete').disabled = !isSaved();
@@ -1042,6 +1172,7 @@ function markSelected() {
   if ((marked?.picked ?? null) === target) return;
   marked?.port.disconnect();
   marked = target && { picked: target, port: browser.tabs.connect(tab.id, { name: 'selected', frameId: target.frameId }) };
+  marked?.port.onMessage.addListener(onPageDrag);
 }
 
 function renderEditor() {
@@ -1069,18 +1200,20 @@ function renderEditor() {
 
 function deleteEdit(e) {
   return save(() => {
-    site.edits = site.edits.filter((x) => x.id !== e.id);
+    const made = copy.read(e.props);
+    site.edits = site.edits.filter((x) => x.id !== e.id && !(made && ofCopy(x, made.id)));
     if (edit?.id === e.id) edit = null;
   }).then(renderEditor);
 }
 
 function editRow(e) {
-  const summary = presets.describe(e).join(', ') || 'no changes';
+  const done = presets.describe(e).join(', ') || 'no changes';
+  const summary = e.name || done;
   const toggle = element('input', { type: 'checkbox', className: 'switch', checked: e.enabled, title: 'On or off' });
   toggle.setAttribute('aria-label', `${summary}: ${e.selector}`);
   toggle.addEventListener('change', () => save(() => { e.enabled = toggle.checked; }));
-  const open = element('button', { className: 'open', title: `${e.selector}${e.path ? `  on ${e.path}` : ''}` },
-    element('strong', { textContent: summary }), element('code', { textContent: e.selector }));
+  const open = element('button', { className: 'open', title: `${e.name ? `${done}  ` : ''}${e.selector}${e.path ? `  on ${e.path}` : ''}` },
+    element('strong', { className: e.name ? 'named' : '', textContent: summary }), element('code', { textContent: e.name ? done : e.selector }));
   open.addEventListener('click', () => {
     edit = e;
     opened = structuredClone(site.edits);
@@ -1092,7 +1225,42 @@ function editRow(e) {
   const remove = element('button', { className: 'delete', title: 'Delete this edit' }, icon('remove'));
   remove.setAttribute('aria-label', `Delete edit: ${summary}`);
   remove.addEventListener('click', () => deleteEdit(e));
-  return element('li', { className: e.enabled ? '' : 'off' }, open, toggle, remove);
+  const rename = element('button', { className: 'rename', title: 'Rename' }, icon('rename'));
+  rename.setAttribute('aria-label', `Rename edit: ${summary}`);
+  const row = element('li', { className: e.enabled ? '' : 'off' }, open, rename, toggle, remove);
+  rename.addEventListener('click', () => renameEdit(e, done));
+  return row;
+}
+
+function renameEdit(e, done) {
+  renderSite(); // Only one at a time.
+  const row = $('edits').children[site.edits.findIndex((x) => x.id === e.id)];
+  const input = element('input', { type: 'text', value: e.name || '', placeholder: done, maxLength: 60, title: 'Empty = name it after its changes' });
+  input.setAttribute('aria-label', 'Name of this edit');
+  let open = true;
+  const close = async (keep) => {
+    if (!open) return;
+    open = false;
+    const { name: old, ...rest } = e;
+    const name = rules.cleanName(input.value);
+    if (keep && name !== (old || '')) await save(() => { site.edits = site.edits.map((x) => (x.id === e.id ? { ...rest, ...(name ? { name } : {}) } : x)); });
+    else renderSite();
+    const at = site.edits.findIndex((x) => x.id === e.id);
+    $('edits').children[at]?.querySelector('.rename').focus();
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    close(event.key === 'Enter');
+  });
+  const accept = element('button', { className: 'keep', textContent: 'Save', title: 'Enter' });
+  const cancel = element('button', { textContent: 'Cancel', title: 'Esc' });
+  accept.addEventListener('click', () => close(true));
+  cancel.addEventListener('click', () => close(false));
+  row.className = 'renaming';
+  row.replaceChildren(input, accept, cancel);
+  input.focus();
+  input.select();
 }
 
 function renderSite() {
@@ -1560,6 +1728,20 @@ $('preset-delete').addEventListener('click', async () => {
     if (builtIn) all[kind][id] = null;
     else delete all[kind][id];
   });
+});
+
+$('copy-sort').addEventListener('change', () => {
+  const { value } = $('copy-sort');
+  const field = sortFields.find((f) => f.key === value);
+  sortCopy(field ? { order: field.kind === 'text' ? 'up' : 'down', key: value } : { order: value, key: '' });
+});
+$('copy-turn').addEventListener('click', () => sortCopy({ order: copy.read(copySource().props).order === 'down' ? 'up' : 'down' }));
+$('copy-delete').addEventListener('click', () => deleteCopy(copySource()));
+$('copy-pick').addEventListener('click', () => {
+  const source = copySource();
+  const target = edit === source ? copy.selectorFor(copy.read(source.props).id) : source.selector;
+  trail.push(picked.frameId);
+  send({ type: 'pick-matching', selector: target }, { frameId: picked.frameId });
 });
 
 $('bars').addEventListener('change', () => store.saveBars($('bars').checked));

@@ -58,6 +58,11 @@
         <button class="link" data-arrange="actions" aria-pressed="false" title="Change or remove">Edit</button></div>
       <div id="actions" class="tiles"></div>
     </section>
+    <section id="copy-box" hidden>
+      <div class="bar head"><h2>Copy</h2><button class="link" id="copy-pick"></button></div>
+      <div class="prop"><span>Sort by</span><div class="inputs"><select id="copy-sort" aria-label="Sort the copy by"></select></div></div>
+      <div class="row"><button id="copy-turn"></button><button id="copy-delete">Delete copy</button></div>
+    </section>
     <section>
       <div class="bar head"><h2>Style as</h2>
         <button class="link" data-restore="styles" title="Bring back the built-in ones you changed or removed" hidden>Restore defaults</button>
@@ -136,8 +141,8 @@
     <label id="media" class="switch-row" title="Pictures, videos, animations and canvases on this site">
       <span>Dim pictures and videos</span><kbd>Alt+Shift+D</kbd><input type="checkbox" id="dim-media" class="switch">
     </label>
-    <label id="bars-row" class="switch-row" title="Move, resize, ratio and put back. Without this they appear while you hold Ctrl on the page">
-      <span>Always show popout bars</span><kbd>hold Ctrl</kbd><input type="checkbox" id="bars" class="switch">
+    <label id="bars-row" class="switch-row" title="Move, resize, ratio and put back. Without this they appear while the mouse is on a popout or you hold Ctrl on the page">
+      <span>Always show popout bars</span><kbd>or hold Ctrl</kbd><input type="checkbox" id="bars" class="switch">
     </label>
     <section>
       <h2>Edits on this site</h2>
@@ -180,6 +185,7 @@
   <script src="../lib/border.js"></script>
   <script src="../lib/size.js"></script>
   <script src="../lib/float.js"></script>
+  <script src="../lib/copy.js"></script>
   <script src="../lib/presets.js"></script>
   <script src="../lib/color.js"></script>
   <script src="../lib/history.js"></script>

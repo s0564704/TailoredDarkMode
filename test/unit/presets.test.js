@@ -4,6 +4,7 @@ import '../../extension/lib/palettes.js';
 import '../../extension/lib/border.js';
 import '../../extension/lib/size.js';
 import '../../extension/lib/float.js';
+import '../../extension/lib/copy.js';
 import '../../extension/lib/presets.js';
 
 const { ACTIONS, STYLES, active, toggle, merge, describe } = globalThis.TDM.presets;

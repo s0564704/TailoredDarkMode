@@ -1,4 +1,5 @@
 (() => {
+  const { copy } = TDM;
   const LABELLED = /^(?:css|sc|emotion)-[a-z0-9]+-+([A-Za-z][\w-]{2,})$/;
   const CSS_MODULE = /^([A-Za-z][\w-]*?__)[A-Za-z0-9_-]{5,}$/;
   const STATE = /^(?:is-|has-)?(?:active|hover|hovered|focus|focused|focus-visible|selected|open|opened|closed|disabled|loading|visible|hidden|checked|pressed|expanded)$/i;
@@ -71,20 +72,23 @@
 
   // Without any name "similar" would be every div of the page, so take the siblings instead.
   function similar(el) {
+    if (el.hasAttribute(copy.ATTR)) return single(el);
     const name = named(el);
     return /^(?:div|span)$/.test(name) ? single(el).replace(/:nth-of-type\(\d+\)$/, '') : name;
   }
 
   function single(el) {
     const root = el.getRootNode();
-    const unique = (s) => root.querySelectorAll(s).length === 1;
+    const inCopy = el.closest(`[${copy.ATTR}]`);
+    const unique = (s) => [...root.querySelectorAll(s)].filter((found) => inCopy || !found.closest(`[${copy.ATTR}]`)).length === 1;
     const tag = CSS.escape(el.localName);
     if (['html', 'body'].includes(el.localName)) return tag;
 
     let tail = '';
     for (let node = el; node; node = node.parentElement) {
       const name = CSS.escape(node.localName);
-      const steps = [
+      if (node === inCopy) return copy.selectorFor(node.getAttribute(copy.ATTR)) + tail;
+      const steps = inCopy ? [] : [
         ...(node.id && isStable(node.id) ? [`#${node.id}`] : []),
         ...attributes(node).map((a) => name + a),
         ...(classes(node).length ? [name + classes(node).join('')] : []),
@@ -92,7 +96,7 @@
       const hit = steps.map((s) => s + tail).find(unique);
       if (hit) return hit;
       const siblings = node.parentElement
-        ? [...node.parentElement.children].filter((c) => c.localName === node.localName) : [];
+        ? [...node.parentElement.children].filter((c) => c.localName === node.localName && !c.hasAttribute(copy.ATTR)) : [];
       const step = siblings.length > 1 ? `${name}:nth-of-type(${siblings.indexOf(node) + 1})` : name;
       // Other positions may be unique now and match more once the page has loaded further content.
       if (LANDMARK.test(node.localName) && unique(step + tail)) return step + tail;
@@ -109,7 +113,19 @@
     return found;
   }
 
+  // Everything a selector means in this frame. Copies only if it names one.
+  function query(text) {
+    const own = document.querySelector(`[${copy.ATTR}]`) ? copy.skipCopies(text) : text;
+    try {
+      const all = (root) => [...root.querySelectorAll(own)].filter((el) => text.includes(copy.ATTR) || !el.closest(`[${copy.ATTR}]`));
+      const found = all(document);
+      return found.length ? found : deepRoots(document).slice(1).flatMap(all);
+    } catch {
+      return [];
+    }
+  }
+
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    selector: { isStable, isAtomic, classToSelector, single, similar, named, deepRoots },
+    selector: { isStable, isAtomic, classToSelector, single, similar, named, deepRoots, query },
   });
 })();

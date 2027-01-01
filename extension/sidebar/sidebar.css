@@ -109,7 +109,8 @@ section { margin-bottom: 20px; }
 .widget { padding: 8px; background: var(--tdm-surface); border: 1px solid var(--line); border-radius: 10px; }
 .stage { position: relative; display: grid; place-items: center; height: 168px; padding: 26px; overflow: hidden; background: radial-gradient(var(--line) 1px, transparent 1px) 50% 50% / 12px 12px var(--tdm-sunken); border-radius: 7px; }
 .area { position: relative; width: min(100%, 116px * var(--shape)); aspect-ratio: var(--shape); }
-.window .area { border: 1px solid var(--tdm-border-strong); border-radius: 4px; }
+.viewport { position: absolute; translate: -50% -50%; border: 1px solid var(--tdm-border-strong); border-radius: 4px; background: color-mix(in srgb, var(--tdm-text) 4%, transparent); pointer-events: none; }
+.viewport span { position: absolute; left: 4px; top: 1px; color: var(--tdm-muted); font-size: 9px; }
 .mini, .ghost { position: absolute; min-width: 26px; min-height: 18px; translate: -50% -50%; border-radius: 4px; }
 .ghost { border: 1px dashed var(--tdm-muted); }
 .mini { background: color-mix(in srgb, var(--tdm-accent) 30%, var(--tdm-surface)); border: 1px solid var(--tdm-accent); cursor: move; touch-action: none; }
@@ -136,6 +137,8 @@ section { margin-bottom: 20px; }
 .sub { margin: 10px 0 5px; color: var(--tdm-muted); font-size: 12px; }
 .place > .sub:first-child { margin-top: 0; }
 .sub span { margin-left: 6px; opacity: .75; }
+#copy-box .row { margin-top: 6px; }
+#copy-box .row button { flex: 1; }
 .note { margin: -4px 0 8px; color: var(--tdm-muted); font-size: 12px; }
 #sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 #sizes label { display: block; margin-bottom: 4px; color: var(--tdm-muted); font-size: 12px; }
@@ -210,6 +213,10 @@ footer .icon-button { width: 38px; height: auto; }
 #done:hover, #pick.accept:hover, #css-toggle.off:hover, #preset-save:hover { background: color-mix(in srgb, var(--tdm-success) 88%, #fff); }
 #delete:hover:not(:disabled), #css-toggle:hover:not(.off, :disabled), #preset-delete:hover { background: color-mix(in srgb, var(--tdm-danger) 88%, #fff); }
 #css-toggle { font-weight: 600; }
+#edits .renaming { flex-wrap: wrap; gap: 6px; padding: 7px 8px; }
+#edits .renaming input { flex: 1 1 130px; }
+#edits .keep { background: var(--tdm-success); border-color: transparent; color: var(--tdm-bg); font-weight: 600; }
+#edits .rename:hover { color: var(--tdm-text); }
 #edits .delete:hover { color: var(--tdm-danger); }
 
 #edits { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; list-style: none; margin: 0; padding: 0; }
@@ -218,10 +225,10 @@ footer .icon-button { width: 38px; height: auto; }
 #edits li:hover { background: var(--tdm-raised); }
 #edits strong, #edits code { display: block; overflow: hidden; text-overflow: ellipsis; }
 #edits strong { font-weight: 600; }
-#edits strong::first-letter { text-transform: uppercase; }
+#edits strong:not(.named)::first-letter { text-transform: uppercase; }
 #edits code { color: var(--tdm-muted); font-size: 11px; }
 #edits .off .open { opacity: .45; }
-#edits .delete { width: 26px; height: 26px; padding: 0; background: none; border: 0; color: var(--tdm-muted); }
+#edits .delete, #edits .rename { width: 26px; height: 26px; padding: 0; background: none; border: 0; color: var(--tdm-muted); }
 .switch { appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0; padding: 0; border-radius: 9px; background: var(--tdm-sunken); border: 1px solid var(--tdm-border-strong); cursor: pointer; transition: background-color .15s; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--tdm-muted); transition: translate .15s; }
 .switch:checked { background: var(--tdm-accent); border-color: var(--tdm-accent); }

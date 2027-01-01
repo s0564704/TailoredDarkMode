@@ -62,10 +62,20 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
   // Our own frames on the page are not part of it.
   const INSIDE = { children: ' > :not(:where(tdm-overlay))', all: ' :not(:where(tdm-overlay))' };
 
-  function editToCss(edit) {
-    const selector = (edit.selector || '').trim();
-    if (edit.enabled === false || !selector || unsafe(selector)) return '';
-    const { float } = TDM;
+  // withCopies: some edit of the page has made a copy of an element.
+  function editToCss(edit, withCopies = false) {
+    const { float, copy } = TDM;
+    const written = (edit.selector || '').trim();
+    if (edit.enabled === false || !written || unsafe(written)) return '';
+    const source = withCopies && copy.read(edit.props);
+    if (source) {
+      // A copy looks the same, but the original can be hidden or moved without it.
+      const { [copy.PROP]: gone, ...props } = edit.props;
+      const original = written.includes('::') ? written : `:is(${copy.skipCopies(written)}):not(${copy.selectorFor(source.id)})`;
+      return editToCss({ ...edit, props: float.isPopout(props) ? float.clear(copy.look(props)) : copy.look(props), selector: `:where(${copy.selectorFor(source.id)})` })
+        + editToCss({ ...edit, props, selector: original });
+    }
+    const selector = withCopies ? copy.skipCopies(written) : written;
     const popout = float.isPopout(edit.props);
     const declarations = Object.entries(edit.props || {})
       .filter(([prop]) => prop !== float.STUCK && (!popout || (prop !== float.POPOUT && !float.PLACE.includes(prop)))) // content/floats.js places it.
@@ -91,10 +101,13 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
 
   function buildCss({ palette, active, keepDark, host, path, edits, dimMedia }) {
     const here = edits.filter((e) => matchesPath(e.path, path));
-    const own = (dimMedia ? MEDIA_CSS : '') + (here.some(TDM.float.kind) ? TDM.float.CSS : '') + here.map(editToCss).join('');
+    const withCopies = here.some((e) => e.enabled !== false && TDM.copy.read(e.props));
+    const own = (dimMedia ? MEDIA_CSS : '') + (here.some(TDM.float.kind) ? TDM.float.CSS : '') + here.map((e) => editToCss(e, withCopies)).join('');
     if (!active && !own) return '';
     return paletteCss(palette) + (active ? BASE_CSS + (keepDark ? '' : BRIGHT_PAGE_CSS) + (PRESETS[host] || '') : '') + own;
   }
+
+  const cleanName = (name) => (typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 60) : '');
 
   function sanitizeEdits(data) {
     if (!Array.isArray(data)) throw new Error('This file does not contain a list of edits.');
@@ -106,12 +119,13 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
       enabled: e.enabled !== false,
       props: strings(e.props),
       css: typeof e.css === 'string' ? e.css : '',
+      ...(cleanName(e.name) ? { name: cleanName(e.name) } : {}),
       ...(e.cssOff === true ? { cssOff: true } : {}),
       ...(Object.hasOwn(INSIDE, e.inside) ? { inside: e.inside } : {}),
     }));
   }
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    rules: { INSIDE, buildCss, editToCss, matchesPath, splitParts, readDeclaration, splitDeclarations, sanitizeEdits },
+    rules: { INSIDE, buildCss, editToCss, matchesPath, splitParts, readDeclaration, splitDeclarations, sanitizeEdits, cleanName },
   });
 })();

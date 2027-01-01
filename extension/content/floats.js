@@ -8,7 +8,7 @@
   let request = 0;
   let timer = 0;
   let observer = null;
-  let always = false; // the bars, otherwise only while Ctrl is held
+  let always = false; // the bars, otherwise only while Ctrl is held or the mouse is over a popout
   let held = false;
   let holdTimer = 0;
 
@@ -19,14 +19,7 @@
   };
   const parentOf = (el) => el.parentElement || el.getRootNode().host || null;
 
-  function find(text) {
-    try {
-      const found = [...document.querySelectorAll(text)];
-      return found.length ? found : selector.deepRoots(document).flatMap((root) => [...root.querySelectorAll(text)]);
-    } catch {
-      return [];
-    }
-  }
+  const find = selector.query;
 
   function scrollerOf(el) {
     for (let node = parentOf(el); node && node !== document.body && node !== document.documentElement; node = parentOf(node)) {
@@ -202,7 +195,7 @@
     const grip = button('⠿ Move', 'Drag to move, or use the arrow keys', 'grab');
     const back = button('×', 'Put it back into the page', 'pointer');
     back.setAttribute('aria-label', back.title);
-    const pin = button('Pin', 'Always show these bars. Otherwise they appear while you hold Ctrl', 'pointer');
+    const pin = button('Pin', 'Always show these bars. Otherwise they appear while the mouse is on a popout or you hold Ctrl', 'pointer');
     const ratio = button('▭ Ratio', 'Keep the aspect ratio while resizing', 'pointer');
     shadow.append(grip, ratio, pin, back);
     host.addEventListener('pointerenter', () => style(host, { opacity: '1' }));
@@ -374,13 +367,35 @@
     document.documentElement.append(handle, host);
     handle.showPopover();
     host.showPopover();
-    const display = (on) => {
+    let near = false; // the mouse is on the popout, or was a moment ago
+    let leaving = 0;
+    const display = () => {
+      const on = always || held || near;
       visible = on;
       style(host, { display: on ? 'flex' : 'none' });
       style(handle, { display: on ? 'block' : 'none' });
       follow();
     };
-    display(always || held);
+    const enter = () => {
+      clearTimeout(leaving);
+      if (near) return;
+      near = true;
+      display();
+    };
+    const leave = () => {
+      clearTimeout(leaving);
+      leaving = setTimeout(() => {
+        if (hovered || item.dragging) return leave();
+        near = false;
+        display();
+      }, 700);
+    };
+    const hover = new AbortController();
+    if (item.kind === 'popout') {
+      el.addEventListener('pointerenter', enter, hover);
+      el.addEventListener('pointerleave', leave, hover);
+    }
+    display();
     const sizes = new ResizeObserver(follow);
     sizes.observe(el);
     return {
@@ -388,6 +403,8 @@
       display,
       inUse: () => hovered || item.dragging,
       remove() {
+        clearTimeout(leaving);
+        hover.abort();
         sizes.disconnect();
         host.remove();
         handle.remove();
@@ -444,6 +461,77 @@
       } else placeAbove(item);
       const now = item.el.getBoundingClientRect();
       if (held ? !placed : Math.abs(rect.top - start(item)) < 1) taken.push({ left: now.left, right: now.right, bottom: now.bottom });
+    }
+    shiftOthers(taken);
+  }
+
+  // What the page itself keeps at the top, such as menus and headings. It moves down below our stuck elements.
+  const others = new Map(); // element -> the top the page gives it
+  let searched = { at: -Infinity, cost: 0, timer: 0 };
+
+  function isOther(el, own) {
+    if (own.position === 'sticky') return own.top.endsWith('px');
+    if (own.position !== 'fixed' || !own.top.endsWith('px')) return false;
+    const r = el.getBoundingClientRect();
+    const { width, height } = view();
+    const covers = r.width > width * 0.9 && r.height > height * 0.9; // dialogs and what is behind them
+    return r.width > 0 && r.top < 160 && !covers && !el.closest('dialog, [role=dialog], [aria-modal=true]');
+  }
+
+  function findOthers() {
+    const since = performance.now() - searched.at;
+    const pause = Math.max(400, searched.cost * 40);
+    if (since < pause) {
+      searched.timer ||= setTimeout(() => { searched.timer = 0; schedule(); }, pause - since);
+      return;
+    }
+    const start = performance.now();
+    const ours = [...items.values()].flatMap((item) => [item.el, item.space].filter(Boolean));
+    const found = new Set();
+    for (const el of document.body?.querySelectorAll('*') || []) {
+      const own = getComputedStyle(el);
+      if (own.position !== 'sticky' && own.position !== 'fixed') continue;
+      if (el.localName === 'tdm-overlay' || ours.some((mine) => mine.contains(el) || el.contains(mine))) continue;
+      const moved = el.hasAttribute('data-tdm-below');
+      if (!moved && !isOther(el, own)) continue;
+      found.add(el);
+      if (!moved) others.set(el, parseFloat(own.top));
+    }
+    for (const el of [...others.keys()]) if (!found.has(el)) release(el);
+    searched = { at: performance.now(), cost: performance.now() - start, timer: 0 };
+  }
+
+  function unshift(el) {
+    if (!el.hasAttribute('data-tdm-below')) return;
+    el.removeAttribute('data-tdm-below');
+    el.style.removeProperty('--tdm-below');
+  }
+  function release(el) {
+    unshift(el);
+    others.delete(el);
+  }
+
+  function shiftOthers(taken) {
+    if (!taken.length) {
+      for (const el of others.keys()) unshift(el);
+      return;
+    }
+    findOthers();
+    const moves = [...others].map(([el, top]) => {
+      const rect = el.getBoundingClientRect();
+      const scroller = getComputedStyle(el).position === 'sticky' ? scrollerOf(el) : null;
+      const start = Math.max(0, scroller?.getBoundingClientRect().top ?? 0);
+      const bottoms = taken.filter((t) => t.left < rect.right - 1 && t.right > rect.left + 1).map((t) => t.bottom);
+      return [el, top, Math.max(0, ...bottoms) - start];
+    });
+    for (const [el, top, by] of moves) {
+      if (by <= 0) {
+        unshift(el);
+        continue;
+      }
+      const value = `${Math.round((top + by) * 10) / 10}px`;
+      if (el.style.getPropertyValue('--tdm-below') !== value) el.style.setProperty('--tdm-below', value);
+      el.setAttribute('data-tdm-below', '');
     }
   }
 
@@ -573,7 +661,7 @@
   }
 
   const bars = () => [...items.values()].map((item) => item.bar).filter(Boolean);
-  const showBars = () => bars().forEach((bar) => bar.display(always || held));
+  const showBars = () => bars().forEach((bar) => bar.display());
 
   // Only Ctrl held alone counts, not shortcuts such as Ctrl+C. The bars stay a moment after letting go.
   function holdKey(down) {
@@ -613,6 +701,8 @@
       observer.disconnect();
       observer = null;
       clearTimeout(timer);
+      clearTimeout(searched.timer);
+      searched = { at: -Infinity, cost: 0, timer: 0 };
       removeEventListener('scroll', schedule, { capture: true });
       removeEventListener('resize', onResize);
       for (const type of ['keydown', 'keyup']) removeEventListener(type, onKey, { capture: true });

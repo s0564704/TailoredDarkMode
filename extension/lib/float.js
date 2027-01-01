@@ -57,6 +57,7 @@
   min-width: 0 !important; max-width: none !important; min-height: var(--tdm-float-min, 0) !important; max-height: none !important;
   margin: 0 !important; transform: var(--tdm-float-scale, none) !important; transform-origin: var(--tdm-float-origin, 0 0) !important; translate: var(--tdm-float-move, none) !important; box-sizing: border-box !important; transition: none !important; clip-path: var(--tdm-float-clip, none) !important;
 }
+[data-tdm-below] { top: var(--tdm-below) !important; }
 [data-tdm-ground] { isolation: isolate !important; }
 [data-tdm-lower] { z-index: -1 !important; }
 [data-tdm-float~="sized"]:not(:fullscreen, #tdm#tdm#tdm#tdm) { overflow: auto !important; }

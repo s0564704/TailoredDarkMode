@@ -1,3 +1,6 @@
 /* The same for embedded frames: see-through instead of dark, set by main.js. */
 html[data-tdm-wait]:not([data-tdm-ready]) { animation: tdm-wait 3s step-end !important; }
 @keyframes tdm-wait { from, to { opacity: 0; background: transparent; } }
+
+/* The selected element, see letDrag in picker.js. */
+[data-tdm-grab], [data-tdm-grab] * { cursor: move !important; }

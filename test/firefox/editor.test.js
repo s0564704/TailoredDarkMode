@@ -56,6 +56,17 @@ before(async () => {
           #video{width:360px;height:180px;background:#a0f}</style>
         <p><a><span id="gif">gif</span></a></p><div class="wrap"><div id="moved">moved</div></div>
         <div class="wrap"><div id="video">video</div></div><div id="stubborn" style="width:800px;height:450px;position:relative"><video style="position:absolute;width:640px;height:360px;pointer-events:none"></video></div><iframe id="embed" src="/inner" width="300" height="80" style="display:block;border:0"></iframe><div class="long">text</div>`,
+      '/tops': `<!doctype html><style>body{margin:0;background:#fff}#promo{height:40px;background:#fa0}#own{position:sticky;top:0;height:50px;background:#0af}h3{position:sticky;top:50px;height:30px;margin:0;background:#eee}
+          #side{position:fixed;top:0;right:0;width:100px;height:200px;background:#a0f}#dim{position:fixed;inset:0;pointer-events:none}#foot{position:fixed;bottom:0;left:0;width:200px;height:30px;background:#0a0}.part{height:900px}
+          #box{height:120px;width:200px;overflow:auto;margin-top:300px}#box b{position:sticky;top:0;display:block;height:20px;background:#ccc}</style>
+        <div id="promo">promo</div><nav id="own">menu</nav><div class="part"><h3>First</h3><div id="box"><b>inner</b><div style="height:600px"></div></div></div><div class="part"></div><div id="side">side</div><div id="dim"></div><div id="foot">foot</div>`,
+      '/dragging': `<!doctype html><title>none</title><style>body{margin:0;background:#fff}.card{display:block;width:200px;height:80px;margin:30px;background:#fa0;color:#222}</style>
+        <div><a class="card" href="#there" onclick="document.title='clicked'; return false">one</a><a class="card" href="#there">two</a></div>`,
+      '/ranking': `<!doctype html><style>body{margin:0;background:#fff;color:#000}ul{margin:10px;padding:12px 20px;width:320px;list-style:none}li{padding:4px;background:#fff;color:#222}button{width:60px}</style>
+        <script>addEventListener('click', (e) => { if (e.target.localName === 'button') { const li = e.target.closest('li'); li.querySelector('small').textContent = (parseInt(li.querySelector('small').textContent) + 1000) + ' views'; } });
+          const grow = () => document.getElementById('list').insertAdjacentHTML('beforeend', '<li><b>Eel</b> <small>5 views</small></li>');</script>
+        <section><h2>Clips</h2><ul id="list"><li><b>Dive</b> <small>860 views</small> <button>+</button></li><li><b>Crab</b> <small>1,204 views</small> <button>+</button></li><li><b>Anemone</b> <small>97 views</small> <button>+</button></li></ul>
+        <ul><li>last one</li></ul></section>`,
       '/clipped': `<!doctype html><style>body{margin:0;background:#fff;height:2500px}.view{overflow:auto;width:400px;background:#eee}#picture{display:inline-block;width:300px;height:100px;background:#fa0}</style>
         <div class="view"><p style="margin:20px"><a><span id="picture">picture</span></a></p></div>`,
       '/layers': `<!doctype html><style>body{margin:0;background:#fff;height:2500px;position:relative}.a,.b{position:absolute;width:160px;height:80px;left:20px;background:#fa0}.b{left:100px;background:#0af}</style>
@@ -915,6 +926,11 @@ test('the small window moves and sizes an element, keeps its ratio and resets it
   await b.until(shape, '5:1');
   assert.equal(await run("return document.getElementById('reset-place').disabled"), true);
 
+  // The element is drawn where it is in the browser window.
+  const drawn = await run("const [v, m] = ['.viewport', '.mini'].map((s) => document.querySelector(`#place ${s}`).getBoundingClientRect()); return [(m.left + m.width / 2 - v.left) / v.width, (m.top + m.height / 2 - v.top) / v.height]");
+  const [seen] = await inPage(() => { const r = document.getElementById('moved')?.getBoundingClientRect(); return r && [(r.left + r.width / 2) / document.documentElement.clientWidth, (r.top + r.height / 2) / innerHeight]; });
+  drawn.forEach((share, i) => assert.ok(Math.abs(share - seen[i]) < 0.03, `drawn at ${drawn}, is at ${seen}`));
+
   await drag('#place .mini', 30, 20);
   const moved = await box('moved');
   assert.ok(moved[0] > start[0] + 20 && moved[1] > start[1] + 10, `moved to ${moved}`);
@@ -1101,16 +1117,138 @@ test('to front and to back decide what is really on top, also across layers of t
   await run("document.getElementById('done').click(); scrollTo(0, 0)");
 });
 
-test('bars show up while Ctrl is held, or always', async () => {
+test('a copy of a list has its own order, follows the original and can be changed on its own', async () => {
+  await b.open('/ranking');
+  await b.editor();
+  const lists = () => inPage(() => [[...document.querySelectorAll('ul')].map((ul) => [...ul.querySelectorAll('b')].map((e) => e.textContent).join()).join(' | ')]).then(([one]) => one?.[0]);
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const sort = (value) => run("const s = document.getElementById('copy-sort'); s.value = arguments[0]; s.dispatchEvent(new Event('change'))", value);
+  const colors = () => inPage(() => [[...document.querySelectorAll('ul')].map((e) => getComputedStyle(e).backgroundColor).join(' | ')]).then(([one]) => one?.[0]);
+
+  // An edit on a list after it, found by its position, must stay there.
+  await pick(...await center('ul:nth-of-type(2)'));
+  await run("document.getElementById('use-single').click()");
+  assert.match(await run("return document.getElementById('selector').value"), /nth-of-type\(2\)/);
+  await run("document.querySelector('#roles [data-preset=Button]').click(); document.getElementById('done').click()");
+  await b.until(async () => (await colors()).split(' | ')[0] !== (await colors()).split(' | ')[1], true);
+  const [plain, styled] = (await colors()).split(' | ');
+
+  await pick(...await center('#list'));
+  await click('#actions [data-preset=duplicate]');
+  await b.until(lists, 'Dive,Crab,Anemone | Dive,Crab,Anemone | ');
+  await b.until(colors, [plain, plain, styled].join(' | '));
+  await b.until(() => run("return [...document.querySelectorAll('#copy-sort option')].map((o) => o.textContent).join()"), 'order of the page,reversed,Text: “Dive”,Number: “860 views”');
+  await sort('b0');
+  await b.until(lists, 'Dive,Crab,Anemone | Anemone,Crab,Dive | ');
+  await sort('small0');
+  await b.until(lists, 'Dive,Crab,Anemone | Crab,Dive,Anemone | ');
+  assert.equal(await run("return document.getElementById('copy-turn').textContent"), 'Highest first');
+  await run("document.documentElement.style.width = '330px'; document.getElementById('copy-box').scrollIntoView({ block: 'center' })");
+  await shot('copy-side');
+  await run("document.documentElement.style.width = ''");
+  await b.page();
+  await shot('copy-page');
+
+  // The button belongs to Anemone, which is last in the copy.
+  const [bx, by] = await run("const r = document.querySelector('[data-tdm-copy] li:last-child button').getBoundingClientRect(); return [Math.round(r.x + 9), Math.round(r.y + 9)]");
+  await b.driver.actions().move({ x: bx, y: by, origin: Origin.VIEWPORT }).click().perform();
+  await b.until(() => run("return [...document.querySelectorAll('#list:not([data-tdm-copy]) small')].map((e) => e.textContent).join(' ')"), '860 views 1,204 views 1097 views');
+  await b.editor();
+  await b.until(lists, 'Dive,Crab,Anemone | Crab,Anemone,Dive | ');
+  await b.page();
+  await run("window.eval('grow()')");
+  await b.editor();
+  await b.until(lists, 'Dive,Crab,Anemone,Eel | Crab,Anemone,Dive,Eel | ');
+  await click('#copy-turn');
+  await b.until(lists, 'Dive,Crab,Anemone,Eel | Eel,Dive,Anemone,Crab | ');
+
+  await click('#copy-pick');
+  await b.until(() => run("return document.getElementById('copy-pick').textContent"), 'Select the original');
+  await run("document.querySelector('#roles [data-preset=Button]').click()");
+  await b.until(colors, [plain, styled, styled].join(' | '));
+  await click('#actions [data-preset=popout]');
+  await b.until(() => inPage(() => `${document.querySelector('[data-tdm-float]')?.hasAttribute('data-tdm-copy')}`).then(([one]) => one), 'true');
+  await click('#copy-pick');
+  await b.until(() => run("return document.getElementById('copy-pick').textContent"), 'Select the copy');
+  await click('#actions [data-preset=remove]');
+  await b.until(() => inPage(() => [[...document.querySelectorAll('ul')].map((e) => getComputedStyle(e).display === 'none').join()]).then(([one]) => one[0]), 'true,false,false');
+
+  await b.open('/ranking');
+  await b.editor();
+  await b.until(lists, 'Dive,Crab,Anemone | Anemone,Dive,Crab | ');
+  await click('#edits .open[title^="#list"], #edits .open[title*="list"]');
+  await b.until(() => run("return document.getElementById('copy-box').hidden"), false);
+  await click('#copy-delete');
+  await b.until(lists, 'Dive,Crab,Anemone | ');
+  await run("document.getElementById('undo').click()");
+  await b.until(lists, 'Dive,Crab,Anemone | Anemone,Dive,Crab | ');
+  await run("document.getElementById('redo').click()");
+  await b.until(lists, 'Dive,Crab,Anemone | ');
+  await run("document.getElementById('done').click()");
+  while (await run("return document.querySelectorAll('#edits .open').length")) {
+    await run("document.querySelector('#edits .open').click()");
+    await run("document.getElementById('delete').click()");
+    await new Promise((r) => setTimeout(r, 200));
+  }
+});
+
+test('the selected element can be dragged on the page, a click still reaches the page', async () => {
+  await b.open('/dragging');
+  await b.editor();
+  const boxes = () => inPage(() => [[...document.querySelectorAll('.card')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top].map(Math.round).join(); }).join(' ')]).then(([one]) => one?.[0]);
+  const clicks = () => inPage(() => [document.title]).then(([one]) => one?.[0]);
+  const drag = async (x, y, dx, dy) => {
+    await b.page();
+    await b.driver.actions().move({ x, y, origin: Origin.VIEWPORT }).press().move({ x: x + dx / 2, y: y + dy / 2, origin: Origin.VIEWPORT }).move({ x: x + dx, y: y + dy, origin: Origin.VIEWPORT }).release().perform();
+    await b.editor();
+  };
+  const start = await boxes();
+  const [first, second] = start.split(' ').map((place) => place.split(',').map(Number));
+  await pick(first[0] + 20, first[1] + 20);
+  assert.equal(await run("return document.getElementById('use-similar').ariaPressed"), 'true');
+  await drag(first[0] + 20, first[1] + 20, 120, 60);
+  await b.until(boxes, `${first[0] + 120},${first[1] + 60} ${second.join()}`);
+  assert.equal(await clicks(), 'none');
+  assert.equal(await run("return document.querySelector('#place [data-prop=translate] input').value"), '120px');
+
+  await b.page();
+  await b.driver.actions().move({ x: first[0] + 140, y: first[1] + 80, origin: Origin.VIEWPORT }).click().perform();
+  await b.editor();
+  await b.until(clicks, 'clicked');
+  await run("document.getElementById('undo').click()");
+  await b.until(boxes, start);
+
+  await run("document.querySelector('#actions [data-preset=popout]').click()");
+  await b.until(async () => await boxes() !== start, true);
+  await new Promise((r) => setTimeout(r, 900));
+  const [x, y] = (await boxes()).split(' ')[0].split(',').map(Number);
+  await drag(x + 20, y + 20, -200, -100);
+  await b.until(async () => (await boxes()).split(' ')[0], `${x - 200},${y - 100}`);
+  await run("document.getElementById('pick').click()"); // accepted, it has no frame now
+  await new Promise((r) => setTimeout(r, 300));
+  await drag(x - 180, y - 80, -50, -50);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal((await boxes()).split(' ')[0], `${x - 200},${y - 100}`);
+  await run("document.getElementById('cancel').click()");
+  await b.until(boxes, start);
+});
+
+test('bars show up when pointing at a popout, while Ctrl is held, or always', async () => {
   await b.open('/floats');
   await b.editor();
   const bars = () => run("return [...document.querySelectorAll('html > tdm-overlay')].filter((e) => e.style.display === 'flex').length");
   await pick(...await center('#video'));
   await run("document.querySelector('#actions [data-preset=popout]').click()");
-  await b.until(() => run("return document.getElementById('status').textContent"), /Hold Ctrl/);
+  await b.until(() => run("return document.getElementById('status').textContent"), /Point at it/);
   await b.page();
   await b.until(() => run("return document.querySelectorAll('[data-tdm-float]').length"), 1);
   assert.equal(await bars(), 0);
+  const [px, py] = await run("const r = document.querySelector('[data-tdm-float]').getBoundingClientRect(); return [Math.round(r.x + 60), Math.round(r.y + 60)]");
+  await b.driver.actions().move({ x: px, y: py, origin: Origin.VIEWPORT }).perform();
+  await b.until(bars, 1);
+  await b.driver.actions().move({ x: 10, y: 10, origin: Origin.VIEWPORT }).perform();
+  assert.equal(await bars(), 1);
+  await b.until(bars, 0);
   await b.driver.actions().keyDown(Key.CONTROL).sendKeys('x').pause(500).keyUp(Key.CONTROL).perform(); // a shortcut
   assert.equal(await bars(), 0);
   await b.driver.actions().keyDown(Key.CONTROL).perform();
@@ -1186,6 +1324,36 @@ test('stick to top also holds elements that have no room to stick', async () => 
   await b.until(async () => (await box('moved')).split(',')[1] < 0, true);
   await scroll(0);
   await click('#done');
+});
+
+test('what the page keeps at the top itself moves below an element that is stuck there', async () => {
+  await b.open('/tops');
+  await b.editor();
+  const tops = () => inPage(() => [['#promo', '#own', 'h3', '#side', '#dim', '#foot'].map((s) => Math.round(document.querySelector(s)?.getBoundingClientRect().top)).join()]).then(([one]) => one?.[0]);
+  const scroll = (y) => inPage((to) => { scrollTo(0, to); return 1; }, y);
+  const before = await tops();
+  const foot = before.split(',')[5];
+  await scroll(200);
+  await b.until(tops, `-200,0,50,0,0,${foot}`);
+  await scroll(0);
+  await pick(...await center('#promo'));
+  await run("document.querySelector('#actions [data-preset=stick]').click()");
+  await scroll(200);
+  await b.until(tops, `0,40,90,40,0,${foot}`);
+  await b.page();
+  await shot('tops');
+  // In a box that scrolls on its own, its upper edge is the top.
+  assert.equal(await run("const box = document.getElementById('box'); box.scrollTop = 100; return Math.round(box.firstElementChild.getBoundingClientRect().top - box.getBoundingClientRect().top)"), 0);
+  await b.editor();
+  await scroll(0);
+  await b.until(async () => (await tops()).split(',').slice(0, 2).join(), '0,40');
+  await run("document.querySelector('#actions [data-preset=stick]').click()");
+  await b.until(tops, before);
+  await scroll(200);
+  await b.until(tops, `-200,0,50,0,0,${foot}`);
+  assert.equal(await inPage(() => [`${document.querySelectorAll('[data-tdm-below]').length}`]).then(([one]) => one[0]), '0');
+  await scroll(0);
+  await run("document.getElementById('cancel').click()");
 });
 
 test('a popout stays while scrolling, can be dragged, and is put back', async () => {
@@ -1466,6 +1634,53 @@ test('the history lists every step, jumps to any of them and survives a reopened
   await click('#history li:first-child button');
   await sees('0.5', 'sticky');
   assert.equal(await run("return document.getElementById('redo').disabled"), true);
+});
+
+test('an edit can be renamed in the list, which undo takes back', async () => {
+  await b.open('/other');
+  await pick(...await center('div'));
+  await run("document.querySelector('#actions [data-preset=dim]').click(); document.getElementById('done').click()");
+  const last = '#edits li:last-child';
+  const shown = () => run(`return [...document.querySelectorAll('${last} strong, ${last} code')].map((e) => e.textContent).join(' | ')`);
+  await b.until(shown, /^dimmed \| /);
+  const automatic = await shown();
+  const rename = async (...keys) => {
+    await b.driver.findElement({ css: `${last} .rename` }).click();
+    await b.driver.actions().sendKeys(...keys).perform();
+  };
+  await rename('My  box', Key.ENTER);
+  await b.until(shown, 'My box | dimmed');
+  assert.equal(await run("return document.activeElement.className"), 'rename');
+  await run("document.documentElement.style.width = '330px'");
+  await shot('renamed');
+  await run("document.documentElement.style.width = ''");
+  assert.match(await run("return document.querySelector('#history button').textContent"), /^Renamed to “My box”/);
+  await rename('Nope', Key.ESCAPE);
+  await b.until(shown, 'My box | dimmed');
+  const press = (text) => run(`[...document.querySelectorAll('${last} button')].find((e) => e.textContent === arguments[0]).click()`, text);
+  await rename('Nope');
+  await run("document.documentElement.style.width = '330px'");
+  await shot('renaming');
+  await run("document.documentElement.style.width = ''");
+  await press('Cancel');
+  await b.until(shown, 'My box | dimmed');
+  await rename('Other');
+  await press('Save');
+  await b.until(shown, 'Other | dimmed');
+  await rename('My box');
+  await press('Save');
+  await b.until(shown, 'My box | dimmed');
+  await b.page();
+  await b.open('/other');
+  await b.editor();
+  await b.until(shown, 'My box | dimmed');
+  await rename(Key.BACK_SPACE, Key.ENTER);
+  await b.until(shown, automatic);
+  await run("document.getElementById('undo').click()");
+  await b.until(shown, 'My box | dimmed');
+  const count = await run("return document.querySelectorAll('#edits li').length");
+  await run(`document.querySelector('${last} .delete').click()`);
+  await b.until(() => run("return document.querySelectorAll('#edits li').length"), count - 1);
 });
 
 test('cancel discards everything since the pick, also after moving on to the parent', async () => {

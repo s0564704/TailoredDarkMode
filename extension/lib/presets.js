@@ -1,5 +1,5 @@
 (() => {
-  const { size, float } = TDM;
+  const { size, float, copy } = TDM;
 
   // "clears" drops leftovers of an opposite action, "lifts" needs a positioned element to have an effect.
   const ACTIONS = {
@@ -9,6 +9,7 @@
     stick: { label: 'Stick to top', done: 'sticky', hint: 'Stays at the top while scrolling, in a window you can move and resize', props: { position: 'sticky', top: '0', 'z-index': '100' } },
     unstick: { label: 'Unstick', done: 'unstuck', hint: 'Scrolls away with the page', props: { position: 'static' }, clears: ['top', 'z-index'] },
     popout: { label: 'Pop out', done: 'popped out', hint: 'A small window for videos that stays while you scroll. Drag its bar to move it, its corner to resize it', props: { [TDM.float.POPOUT]: '1', right: '16px', bottom: '16px', width: '480px' }, clears: ['position', 'top', 'left', 'z-index'] },
+    duplicate: { label: 'Duplicate', done: 'duplicated', hint: 'A second copy right after it that follows the original and can be sorted another way', props: { [copy.PROP]: 'new page' } },
     front: { label: 'To front', done: 'in front', hint: 'Above everything else', props: { 'z-index': '9999' }, lifts: true },
     behind: { label: 'To back', done: 'in the back', hint: 'Behind everything that overlaps it, but in front of the background', props: { 'z-index': '-1' }, lifts: true },
     clear: { label: 'No backdrop', done: 'no backdrop', hint: 'Remove background and shadow', props: { 'background-color': 'transparent', 'background-image': 'none', 'box-shadow': 'none' } },
@@ -63,8 +64,9 @@
     return { actions: clean('actions'), styles: clean('styles') };
   }
 
-  // A popout was moved since, so its place does not have to match.
-  const applied = (props, preset) => (float.isPopout(preset.props) ? float.isPopout(props) : Object.entries(preset.props).every(([k, v]) => props[k] === v));
+  // A popout was moved since and a copy sorted, so these do not have to match.
+  const applied = (props, preset) => (float.isPopout(preset.props) ? float.isPopout(props)
+    : Object.entries(preset.props).every(([k, v]) => (k === copy.PROP ? k in props : props[k] === v)));
   const covers = (big, small) => Object.keys(big.props).length > Object.keys(small.props).length
     && Object.keys(small.props).every((k) => k in big.props);
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/float.js';
+import '../../extension/lib/copy.js';
 import '../../extension/lib/rules.js';
 import '../../extension/lib/css-hints.js';
 

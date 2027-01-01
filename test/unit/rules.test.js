@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/float.js';
+import '../../extension/lib/copy.js';
 import '../../extension/lib/rules.js';
 import '../../extension/lib/palettes.js';
 import '../../extension/lib/selector.js';
@@ -82,6 +83,11 @@ test('icons, links and text of a dark page are left alone', () => {
   const css = (keepDark) => R.buildCss({ palette: PALETTES.dark, active: true, keepDark, host: 'x', path: '/', edits: [] });
   assert.match(css(false), /\nsvg \{ fill/);
   assert.doesNotMatch(css(true), /\nsvg \{|any-link|html\[data-tdm\] \{ color:/);
+});
+
+test('imported edits keep their name, cut to a readable length', () => {
+  const names = R.sanitizeEdits([{ selector: 'a', name: ' My \n bar ' }, { selector: 'a', name: 'x'.repeat(99) }, { selector: 'a', name: 7 }, { selector: 'a', name: ' ' }]).map((e) => e.name);
+  assert.deepEqual(names, ['My bar', 'x'.repeat(60), undefined, undefined]);
 });
 
 test('custom CSS that is off the page is kept but not used', () => {

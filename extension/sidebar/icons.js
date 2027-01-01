@@ -15,6 +15,8 @@ const ICONS = {
   stick: 'M4 4h16M12 20V8M7 13l5-5 5 5',
   unstick: 'M4 4h16M12 8v12M7 15l5 5 5-5',
   popout: 'M10 19H4V5h16v6M13 14h8v6h-8zM7 8l4 4M11 8.5V12H7.5',
+  duplicate: 'M8 8h12v12H8zM16 8V4H4v12h4',
+  rename: 'M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19zM13.5 7l3.5 3.5',
   front: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   behind: 'M7 9.5L3 12l9 5 9-5-4-2.5M12 3l6 3.5-6 3.5-6-3.5zM12 17v4M9.5 19l2.5 2.5 2.5-2.5',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',

@@ -266,6 +266,64 @@
     marker = el ? flash(el, 5000) : null;
   }
 
+  // The selected element can be dragged on the page itself. A click without moving still belongs to the page.
+  function letDrag(el, port) {
+    const listening = new AbortController();
+    const on = (type, act) => window.addEventListener(type, act, { capture: true, signal: listening.signal });
+    let press = null; // { x, y, scroll, moved }
+    const hits = (e) => e.composedPath().includes(el);
+    const isField = (e) => !!e.target.closest?.('input, textarea, select, [contenteditable=""], [contenteditable=true]');
+    const onEdge = ({ target, clientX, clientY }) => { // scrollbars, and the corner that resizes text fields
+      const r = target.getBoundingClientRect?.();
+      if (!r || !/auto|scroll/.test(getComputedStyle(target).overflow + (target.localName === 'textarea' ? 'auto' : ''))) return false;
+      return clientX > r.right - 16 || (clientY > r.bottom - 16 && target.scrollWidth > target.clientWidth);
+    };
+    const end = () => {
+      if (press?.moved) port.postMessage({ type: 'drag', phase: 'end' });
+      press = null;
+    };
+    on('pointerdown', (e) => {
+      if (picking || e.button || e.pointerType === 'touch' || !e.isTrusted || !hits(e) || onEdge(e)) return;
+      const inView = getComputedStyle(el).position === 'fixed';
+      press = { x: e.clientX, y: e.clientY, scroll: () => (inView ? [0, 0] : [scrollX, scrollY]), moved: false };
+      press.from = press.scroll();
+    });
+    on('mousedown', (e) => { if (press && !isField(e)) e.preventDefault(); });
+    on('dragstart', (e) => { if (press) e.preventDefault(); });
+    on('pointermove', (e) => {
+      if (!press) return;
+      if (!e.buttons) return end();
+      const [left, top] = press.scroll();
+      const [x, y] = [e.clientX - press.x + left - press.from[0], e.clientY - press.y + top - press.from[1]];
+      if (!press.moved) {
+        if (Math.hypot(x, y) < 5) return;
+        press.moved = true;
+        getSelection()?.removeAllRanges();
+        port.postMessage({ type: 'drag', phase: 'start' });
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      port.postMessage({ type: 'drag', phase: 'move', x, y });
+    });
+    on('pointerup', (e) => {
+      if (!press?.moved) return end();
+      end();
+      const swallow = (click) => {
+        click.preventDefault();
+        click.stopImmediatePropagation();
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 50);
+    });
+    on('pointercancel', end);
+    el.setAttribute('data-tdm-grab', '');
+    return () => {
+      end();
+      listening.abort();
+      el.removeAttribute('data-tdm-grab');
+    };
+  }
+
   // Stays until the sidebar lets go of the port, which also happens when it is closed.
   function frameSelected(port) {
     const el = lastPicked;
@@ -278,7 +336,9 @@
     };
     follow();
     shown.fadeIn();
+    const release = /^(?:html|body)$/.test(el.localName) ? () => {} : letDrag(el, port);
     port.onDisconnect.addListener(() => {
+      release();
       cancelAnimationFrame(request);
       shown.remove();
     });
@@ -291,15 +351,12 @@
   }
 
   function reopen(text) {
-    for (const root of selector.deepRoots(document)) {
-      const el = root.querySelector(text);
-      if (!el) continue;
-      el.scrollIntoView({ block: 'nearest' });
-      trail = [];
-      finish(el, false, text);
-      flash(el);
-      return;
-    }
+    const [el] = selector.query(text);
+    if (!el) return;
+    el.scrollIntoView({ block: 'nearest' });
+    trail = [];
+    finish(el, false, text);
+    flash(el);
   }
 
   // null = this frame ends here, the parent has to be looked up in the frame around it
@@ -330,6 +387,13 @@
   function pickHint() {
     trail.push(lastPicked);
     if (hinted) pickAgain(hinted);
+  }
+
+  function pickMatching(el) {
+    if (!el) return;
+    trail.push(lastPicked);
+    el.scrollIntoView({ block: 'nearest' });
+    pickAgain(el);
   }
 
   function pickBack() {
@@ -370,11 +434,13 @@
 
   function count(text) {
     try {
-      return selector.deepRoots(document).reduce((n, root) => n + root.querySelectorAll(text).length, 0);
+      document.querySelector(text); // throws if it is none
+      return /data-tdm-copy/.test(text) || document.querySelector('[data-tdm-copy]') ? selector.query(text).length
+        : selector.deepRoots(document).reduce((n, root) => n + root.querySelectorAll(text).length, 0);
     } catch {
       return -1;
     }
   }
 
-  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, frameSelected, outlineTarget, outlineFrame, reopen, measureSelected };
+  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, pickMatching, frameSelected, outlineTarget, outlineFrame, reopen, measureSelected };
 })();

@@ -23,6 +23,7 @@
 
   function nameEdit(before, after) {
     if (before.enabled !== after.enabled) return after.enabled ? 'Turned on' : 'Turned off';
+    if (before.name !== after.name) return after.name ? `Renamed to “${after.name}”` : 'Name removed';
     if (before.path !== after.path) return after.path ? `Only on ${after.path}` : 'On all pages';
     if (before.selector !== after.selector) return 'Selector changed';
     if (before.inside !== after.inside) {
@@ -44,6 +45,7 @@
     if (lost.length) return `no longer ${lost.join(', ')}`;
     const prop = [...new Set([...Object.keys(before.props), ...Object.keys(after.props)])].find((p) => before.props[p] !== after.props[p]);
     if (prop === 'translate') return 'Moved';
+    if (prop === TDM.copy.PROP) return TDM.copy.read(after.props)?.order === 'page' ? 'Copy in the order of the page' : 'Copy sorted';
     if (prop) return `${readable(prop)}: ${after.props[prop]?.replace('@', '') || 'reset'}`;
     return before.css.trim() && !after.css.trim() ? 'Custom CSS cleared' : 'Custom CSS';
   }

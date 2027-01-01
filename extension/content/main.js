@@ -6,7 +6,7 @@
   }
   if (window !== window.top) document.documentElement?.setAttribute('data-tdm-wait', '');
 
-  const { engine, picker, detect, rules, floats } = TDM;
+  const { engine, picker, detect, rules, floats, copies, selector } = TDM;
   const isTop = window === window.top;
   let insertedCss = '';
   let currentLook = null;
@@ -29,6 +29,7 @@
       await browser.runtime.sendMessage({ type: 'css', insert: css, remove: insertedCss });
       insertedCss = css;
     }
+    copies.sync(state);
     floats.sync(state);
     if (mode === 'force' && darkBase === undefined && document.body) darkBase = engine.whilePaused(detect.darkBase);
     const force = mode === 'force';
@@ -123,6 +124,8 @@
       case 'pick-parent': return Promise.resolve(picker.pickParent());
       case 'reopen': picker.reopen(message.selector); break;
       case 'pick-frame': picker.pickFrame(message.frameId); break;
+      case 'sort-fields': return Promise.resolve(copies.fields(message.selector));
+      case 'pick-matching': picker.pickMatching(selector.query(message.selector)[0]); break;
       case 'measure': return Promise.resolve(picker.measureSelected());
       case 'pick-hint': picker.pickHint(); break;
       case 'pick-back': picker.pickBack(); break;
