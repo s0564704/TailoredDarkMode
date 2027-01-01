@@ -12,13 +12,17 @@ Firefox extension. Bright pages get an automatic dark base; whatever it misses c
 
 ![The top bar is made sticky and stays while the page scrolls](docs/sticky.gif)
 
+**Pop something out, then move and resize it.**
+
+![A clip pops out of the page, stays while the page scrolls, and is moved and enlarged from the sidebar](docs/popout.gif)
+
 **Dim all pictures and videos at once.**
 
 ![The page turns dark, then one switch dims all six pictures](docs/pictures.gif)
 
 **Make small fields bigger, add a border to a sidebar.**
 
-![A text field grows to 420 by 110 pixels, then the navigation gets a blue line on its right](docs/forms.gif)
+![A text field is dragged bigger and set to 420 pixels wide, then the navigation gets a blue line on its right](docs/forms.gif)
 
 ## Try it
 

@@ -1,4 +1,4 @@
-// Records the demo GIFs: node docs/demo/record.mjs <dark|remove|sticky|pictures|forms> <output folder>
+// Records the demo GIFs: node docs/demo/record.mjs <dark|remove|sticky|popout|pictures|forms> <output folder>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Origin } from 'selenium-webdriver';
 import { launch } from '../../test/firefox/helper.js';
@@ -50,6 +50,32 @@ async function side(selector, hold) {
   await b.editor();
   await run('const e = document.querySelector(arguments[0]); e.focus(); e.click(); e.blur()', selector);
   await wait(450);
+  await show(hold);
+}
+
+// Drags something in the small window of the sidebar, the page follows.
+async function dragSide(selector, dx, dy, hold = 900) {
+  await b.editor();
+  const scrolled = await run("const before = scrollY; document.querySelector('#place .stage').scrollIntoView({ block: 'center' }); return scrollY !== before");
+  if (scrolled) await show(400);
+  await b.editor();
+  const [x, y] = await run('const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]', selector);
+  move([x, y]);
+  press();
+  const fire = (type, at) => run(`(arguments[1] === 'pointerdown' ? document.querySelector(arguments[0]) : window)
+    .dispatchEvent(new PointerEvent(arguments[1], { bubbles: true, button: 0, clientX: arguments[2], clientY: arguments[3] }))`, selector, type, ...at);
+  await b.editor();
+  await fire('pointerdown', [x, y]);
+  for (let i = 1; i <= 8; i++) {
+    cursor = [x + (dx * i) / 8, y + (dy * i) / 8];
+    await b.editor();
+    await fire('pointermove', cursor);
+    await wait(200);
+    await show(80);
+  }
+  await b.editor();
+  await fire('pointerup', cursor);
+  await wait(900);
   await show(hold);
 }
 
@@ -117,6 +143,17 @@ const scenes = {
     await scroll(330);
     await show(1500);
   },
+  async popout() {
+    await show(700);
+    await pick('.clip:nth-child(2)', 0.5, 0.4);
+    await side('#use-single', 500);
+    await side('#actions [data-preset=popout]', 1000);
+    await scroll(330);
+    await show(700);
+    await dragSide('#place .mini', -45, -45);
+    await dragSide('#place .corner', 24, 24);
+    await side('#done', 1800);
+  },
   async pictures() {
     await show(1200);
     await side('[name=mode][value=auto] + span', 1900);
@@ -125,10 +162,9 @@ const scenes = {
   async forms() {
     await show(700);
     await pick('textarea');
-    await side('#size-width', 200);
-    await type('#size-width', '420');
-    await side('#size-height', 200);
-    await type('#size-height', '110');
+    await dragSide('#place .corner', 45, 50);
+    await side('#place [data-prop=width] input', 200);
+    await type('#place [data-prop=width] input', '420');
     await side('#done', 500);
     await pick('.rail .entries', 0.8, 0.9);
     await side('#use-parent', 900);
@@ -148,7 +184,9 @@ try {
   await driver.manage().window().setRect({ width: PAGE.width, height: PAGE.height + chrome });
   if (name === 'dark' || name === 'pictures') await b.setMode('off');
   await b.editor();
-  await run(`const { style } = document.documentElement; style.width = '${SIDE}px'; style.scrollbarWidth = 'none'`);
+  await run(`const { style } = document.documentElement; style.width = '${SIDE}px'; style.scrollbarWidth = 'none';
+    document.getElementById('status').style.cssText = 'left: 14px; right: auto; width: ${SIDE - 28}px'`);
+  await run("addEventListener('blur', (e) => e.stopImmediatePropagation(), true)"); // Taking pictures of the page would end a drag.
   await b.page();
   await run("document.documentElement.style.scrollbarWidth = 'none'");
   await wait(2200);
