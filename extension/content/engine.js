@@ -25,6 +25,7 @@
   let roots = new Set();
   let originals = new WeakMap(); // CSSStyleDeclaration -> Map(prop -> { value, priority, after })
   let seenRules = new WeakMap(); // CSSStyleSheet -> { count, rules: WeakSet }
+  let finished = new WeakMap(); // element -> style attribute as we left it
   let hidden = []; // rules whose colors the CSSOM does not reveal, see noteHidden()
   let overrides = [];
   const pending = new Set(); // copies that are still loading
@@ -260,6 +261,7 @@
       hint('fill', 'fill', 'text');
       hint('stroke', 'stroke', 'text');
     } else if (el.localName === 'font') hint('color', 'color', 'text');
+    finished.set(el, el.getAttribute('style'));
   }
 
   const STYLED = '[style], [bgcolor], [fill], [stroke], font[color]';
@@ -308,10 +310,15 @@
 
   function onMutations(mutations) {
     mark();
+    const changed = new Set();
     for (const m of mutations) {
       if (m.type === 'childList') m.addedNodes.forEach(addTree);
-      else if (m.attributeName !== 'class') fixElement(m.target);
+      else if (m.attributeName === 'style') {
+        // Our own changes are reported here as well, one by one.
+        if (finished.get(m.target) !== m.target.getAttribute('style')) changed.add(m.target);
+      } else if (m.attributeName !== 'class') changed.add(m.target);
     }
+    changed.forEach(fixElement);
     schedule();
   }
 
@@ -345,6 +352,7 @@
     }
     roots = new Set();
     seenRules = new WeakMap();
+    finished = new WeakMap();
     document.documentElement?.removeAttribute('data-tdm');
   }
 

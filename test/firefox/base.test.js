@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import { launch, DARK } from './helper.js';
 
@@ -38,6 +39,15 @@ before(async () => {
             root.innerHTML = '<div class="box">b<input></div>'; root.adoptedStyleSheets = [sheet];
             boxes[mode] = root;
           }</script>`,
+      '/cards': `<style>body{background:#fff}.card{background:var(--c0);color:var(--c1)}</style>${filler}<script>
+        let last = performance.now(); window.longest = 0;
+        setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 20);
+        for (let i = 0; i < 500; i++) {
+          const card = document.body.appendChild(document.createElement('div'));
+          card.className = 'card'; card.textContent = 'card';
+          for (let v = 0; v < 14; v++) card.style.setProperty('--c' + v, v % 2 ? '#222' : '#fafafa');
+        }
+      </script>`,
       '/media': `<div id="bg" style="width:9px;height:9px;background:url(x.png)"></div><div id="text" style="background:url(x.png)">text</div><img><video></video><canvas></canvas><iframe id="frame" src="/media-frame"></iframe>${filler}`,
       '/media-frame': '<video></video>',
       '/inner': '<style>.box{background:#fff;color:#000}</style><div class="box">inner</div>',
@@ -213,4 +223,14 @@ test('the shortcut and the switch dim all media, in frames too', async () => {
   await b.shortcut('dim-media');
   await sees('none');
   await b.until(isOn, false);
+});
+
+test('many elements with their own color variables do not freeze the page', async () => {
+  await b.open('/cards');
+  await b.until(() => b.css('.card:last-child', 'background-color'), DARK.surface, 30000);
+  await new Promise((r) => setTimeout(r, 2000));
+  const longest = await b.driver.executeScript('return longest');
+  assert.ok(longest < 1500, `frozen for ${Math.round(longest)} ms`);
+  await b.driver.executeScript("document.querySelector('.card').style.setProperty('--c0', '#ffffff')");
+  await b.until(() => b.css('.card', 'background-color'), DARK.bg);
 });
