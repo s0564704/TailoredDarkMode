@@ -21,6 +21,16 @@ const LAYOUT_PROPS = {
   visibility: ['visible', 'hidden'],
 };
 
+const HINTS = {
+  same: 'There is a wrapper of the same size around this.',
+  background: 'The background belongs to the element around this.',
+  border: 'The border belongs to the element around this.',
+  shadow: 'The shadow belongs to the element around this.',
+  frame: 'This is inside an embedded frame.',
+  sticky: 'The element around this is the sticky one.',
+  limit: 'The element around this limits its size.',
+};
+
 // Opened as a normal tab with ?tab=<id>, the editor works on that tab.
 const fixedTab = Number(new URLSearchParams(location.search).get('tab')) || null;
 
@@ -30,7 +40,8 @@ let site = null;
 let palettes = {};
 let paletteName = TDM.DEFAULT_PALETTE;
 let edit = null;
-let picked = null; // { single, similar, computed, frameId }
+let picked = null; // { single, similar, computed, hint, frameId }
+let trail = []; // frame ids of the elements picked before
 let picking = false;
 let undoStack = [];
 let redoStack = [];
@@ -255,12 +266,21 @@ async function renderCount() {
   $('selector').classList.toggle('invalid', n < 0);
 }
 
+function renderHint() {
+  const reason = picked?.hint;
+  $('hint').hidden = !reason && !(picked && trail.length);
+  $('use-hint').hidden = !reason;
+  $('back').hidden = !trail.length;
+  $('hint-text').textContent = HINTS[reason] || 'This is an element around the one picked before.';
+}
+
 function renderEditor() {
   $('editor').hidden = !edit;
   $('home').hidden = !!edit;
   if (!edit) return;
   $('target').textContent = edit.selector;
   $('reach').hidden = !picked;
+  renderHint();
   $('use-single').setAttribute('aria-pressed', edit.selector === picked?.single);
   $('use-similar').setAttribute('aria-pressed', edit.selector === picked?.similar);
   $('selector').value = edit.selector;
@@ -362,6 +382,7 @@ function setPicking(on) {
 
 function onPicked(info, frameId) {
   setPicking(false);
+  if (!info.jumped) trail = [];
   picked = { ...info, frameId };
   edit = site.edits.find((e) => e.selector === info.single)
     || site.edits.find((e) => e.selector === info.similar)
@@ -482,9 +503,25 @@ $('use-single').addEventListener('click', () => useSelector(picked.single));
 $('use-similar').addEventListener('click', () => useSelector(picked.similar));
 $('use-parent').addEventListener('click', async () => {
   const { frameId } = picked;
+  trail.push(frameId);
   const found = await send({ type: 'pick-parent' }, { frameId });
   if (found === false && frameId) send({ type: 'pick-frame', frameId });
 });
+$('use-hint').addEventListener('click', () => {
+  const { frameId, hint } = picked;
+  trail.push(frameId);
+  send({ type: 'pick-hint' }, { frameId });
+  if (hint === 'frame') send({ type: 'pick-frame', frameId });
+});
+$('back').addEventListener('click', () => send({ type: 'pick-back' }, { frameId: trail.pop() }));
+for (const [type, on] of [['mouseenter', true], ['focus', true], ['mouseleave', false], ['blur', false]]) {
+  $('use-hint').addEventListener(type, () => {
+    if (!picked) return;
+    const { frameId, hint } = picked;
+    if (hint === 'frame') send({ type: 'outline-frame', frameId, on });
+    else send({ type: 'outline-hint', on }, { frameId });
+  });
+}
 $('path').addEventListener('change', () => changeEdit((e) => { e.path = $('path').value.trim(); }).then(renderBadges));
 $('this-path').addEventListener('click', () => changeEdit((e) => { e.path = place.path; }).then(renderEditor));
 $('css').addEventListener('change', () => changeEdit((e) => { e.css = $('css').value; }).then(renderProps));

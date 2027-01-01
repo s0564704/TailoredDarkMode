@@ -30,6 +30,13 @@ before(async () => {
         <section id="embed"><iframe class="advert" src="/inner" width="300" height="80"></iframe></section>
         <svg class="logo" width="40" height="40"><path d="M0 0h40v40H0z"/></svg>
         <div class="css-1x2y3z" id="generated1x2y3z">no stable name</div><div>other</div>`,
+      '/wrappers': `<style>body{margin:0;background:#fff;font:16px sans-serif}main>*{margin:20px 0}.boxed{background:#cde;padding:16px;width:240px}
+          .outer,.card{width:240px}.card{height:50px;border:1px solid #ccc}.cards{display:flex;gap:8px;padding:8px;background:#eef}article{max-width:500px;background:#f5f5f5}</style>
+        <main><div class="outer"><div class="middle"><div class="same" style="height:40px;background:#fdd">same</div><script></script></div></div>
+        <section class="boxed"><div class="plain"><span class="label">transparent</span></div></section>
+        <div class="slot"><iframe class="ad" src="/inner" width="300" height="80" style="display:block"></iframe></div>
+        <div class="cards"><div class="card">one</div><div class="card">two</div></div>
+        <article><p class="intro">first paragraph</p><p>second paragraph</p></article></main>`,
       '/other': '<div class="css-1x2y3z-DivCard">other</div>',
     },
   });
@@ -261,4 +268,56 @@ test('redo brings back what was undone, until something new is changed', async (
   await act('wide', '#undo', 'false');
   await act('invert');
   await b.until(disabled('redo'), true);
+});
+
+test('hints at the element around the picked one only when it is probably meant', async () => {
+  const edits = () => run("return document.querySelectorAll('#edits li').length");
+  await b.editor();
+  for (let left = await edits(); left > 0; left--) {
+    await run("document.querySelector('#edits .delete').click()");
+    await b.until(edits, left - 1);
+  }
+  await b.open('/wrappers');
+  const click = (id) => run('document.getElementById(arguments[0]).click()', id);
+  const hint = () => run("const h = document.getElementById('hint'); return h.hidden ? '' : document.getElementById('hint-text').textContent");
+  const canSelect = () => run("return !document.getElementById('use-hint').hidden");
+
+  await pick(...await center('.same'));
+  assert.equal(await hint(), 'There is a wrapper of the same size around this.');
+  await run("document.documentElement.style.width = '330px'");
+  await shot('hint');
+  await run("document.documentElement.style.width = ''");
+  await run("document.getElementById('use-hint').dispatchEvent(new Event('mouseenter'))");
+  await b.page();
+  await b.until(() => run('return !!document.querySelector("html > [popover]")'), true);
+  await shot('hint-outline');
+  await b.editor();
+  await run("document.getElementById('use-hint').dispatchEvent(new Event('mouseleave'))");
+  await click('use-hint');
+  await b.until(() => value('selector'), 'div.outer');
+  assert.equal(await canSelect(), false);
+  await run("document.documentElement.style.width = '300px'");
+  await shot('hint-back');
+  await run("document.documentElement.style.width = ''");
+  await click('back');
+  await b.until(() => value('selector'), 'div.same');
+  assert.equal(await canSelect(), true);
+
+  await pick(...await center('.label'));
+  assert.equal(await hint(), 'The background belongs to the element around this.');
+  await click('use-hint');
+  await b.until(() => value('selector'), 'section.boxed');
+
+  await pick(...await center('.ad'));
+  assert.equal(await value('selector'), 'div.framed');
+  assert.equal(await hint(), 'This is inside an embedded frame.');
+  await click('use-hint');
+  await b.until(() => value('selector'), 'iframe.ad');
+  await click('back');
+  await b.until(() => value('selector'), 'div.framed');
+
+  for (const selector of ['.card', '.intro']) {
+    await pick(...await center(selector));
+    assert.equal(await hint(), '', selector);
+  }
 });

@@ -63,6 +63,10 @@
       case 'pick-parent': return Promise.resolve(picker.pickParent());
       case 'flash': picker.flashFirst(message.selector); break;
       case 'pick-frame': picker.pickFrame(message.frameId); break;
+      case 'pick-hint': picker.pickHint(); break;
+      case 'pick-back': picker.pickBack(); break;
+      case 'outline-hint': picker.outlineHint(message.on); break;
+      case 'outline-frame': picker.outlineFrame(message.frameId, message.on); break;
       case 'count': return Promise.resolve(picker.count(message.selector));
     }
   });

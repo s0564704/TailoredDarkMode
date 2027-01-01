@@ -54,6 +54,11 @@ section { margin-bottom: 20px; }
 #count { color: var(--tdm-muted); font-size: 12px; }
 #reach .segmented { flex: 1; }
 #reach .segmented button { padding-inline: 4px; }
+#hint { flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--line); }
+#hint-text { flex: 1; color: var(--tdm-muted); font-size: 12px; line-height: 1.35; text-wrap: pretty; }
+#use-hint { background: var(--tint); }
+#hint:not(:has([hidden])) #hint-text { flex-basis: 100%; }
+#hint:not(:has([hidden])) button { flex: 1; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 6px; }
 .tiles button { display: grid; justify-items: center; gap: 5px; padding: 9px 2px 7px; font-size: 12px; border-color: transparent; }

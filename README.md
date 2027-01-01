@@ -19,6 +19,7 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Pick element** (Alt+Shift+P): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
 - **Parent** selects the element around the picked one. Use it when something is hidden but its box stays, for example around embedded frames.
+- **Hint**: when the element around the picked one is probably the one you want, a line below says why and selects it in one click. **Back** returns.
 - **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, To front, Full width, No backdrop, Invert. Click again to undo one.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
 - **Size and position**, **Custom CSS** and **Selector and path** are folded away below.

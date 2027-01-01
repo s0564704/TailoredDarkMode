@@ -1,5 +1,5 @@
 (() => {
-  const { selector } = TDM;
+  const { selector, wrapper } = TDM;
   const PROPS = [
     'color', 'background-color', 'border-color', 'outline-color', 'fill', 'stroke', 'box-shadow',
     'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'padding', 'margin',
@@ -13,6 +13,9 @@
 
   let picking = false;
   let lastPicked = null;
+  let hinted = null;
+  let marker = null;
+  let trail = [];
   let current = null;
   let descent = [];
   let overlay = null;
@@ -132,21 +135,107 @@
     };
   }
 
-  function finish(el) {
+  const flatParent = (el) => el.openOrClosedAssignedSlot || parentOf(el);
+  const isClear = (color) => /^transparent$|[,/] 0\)$/.test(color);
+
+  function contents(el) {
+    const assigned = el.localName === 'slot' ? el.assignedNodes() : [];
+    return assigned.length ? assigned : (el.openOrClosedShadowRoot || el).childNodes;
+  }
+
+  function shows(node) {
+    if (node.nodeType === Node.TEXT_NODE) return !!node.data.trim();
+    if (node.nodeType !== Node.ELEMENT_NODE) return false;
+    const style = getComputedStyle(node);
+    if (style.display === 'contents') return [...contents(node)].some(shows);
+    const r = node.getBoundingClientRect();
+    return r.width > 2 && r.height > 2 && r.right + scrollX > 0 && r.bottom + scrollY > 0
+      && style.visibility === 'visible' && style.opacity !== '0';
+  }
+
+  function isAlone(el, parent) {
+    const nodes = contents(parent);
+    return nodes.length <= 100 && ![...nodes].some((node) => node !== el && shows(node));
+  }
+
+  function colorBehind(el) {
+    for (let node = flatParent(el); node; node = flatParent(node)) {
+      const color = getComputedStyle(node).backgroundColor;
+      if (!isClear(color)) return color;
+    }
+    return 'rgb(255, 255, 255)';
+  }
+
+  function visibleBox(el, style) {
+    const color = style.backgroundColor;
+    if (style.backgroundImage !== 'none' || (!isClear(color) && color !== colorBehind(el))) return 'background';
+    const sides = ['top', 'right', 'bottom', 'left'].filter((side) =>
+      parseFloat(style.getPropertyValue(`border-${side}-width`)) && !isClear(style.getPropertyValue(`border-${side}-color`)));
+    if (sides.length > 1) return 'border';
+    return style.boxShadow === 'none' ? '' : 'shadow';
+  }
+
+  function measure(el, style, alone) {
+    const { width, height } = el.getBoundingClientRect();
+    return {
+      width, height, alone,
+      position: style.position,
+      box: visibleBox(el, style),
+      root: el === document.body || el === document.documentElement,
+      maxWidth: style.maxWidth.endsWith('px') ? parseFloat(style.maxWidth) : 0,
+      clips: /hidden|clip/.test(style.overflow),
+    };
+  }
+
+  function findHint(el) {
+    const elements = [];
+    const levels = [];
+    let alone = true;
+    let node = el;
+    for (let i = 0; i < 8 && node !== document.body; i++) {
+      const parent = flatParent(node);
+      if (!parent || parent === document.documentElement) break;
+      const style = getComputedStyle(parent);
+      if (/^table-(?:cell|row)/.test(style.display)) break;
+      alone = alone && isAlone(node, parent);
+      if (style.display !== 'contents') {
+        elements.push(parent);
+        levels.push(measure(parent, style, alone));
+      }
+      node = parent;
+    }
+    const hint = wrapper.suggest(measure(el, getComputedStyle(el), true), levels, {
+      view: { width: innerWidth, height: innerHeight }, framed: window !== window.top,
+    });
+    return hint && { reason: hint.reason, el: elements[hint.index] || null };
+  }
+
+  function finish(el, jumped = false) {
     const info = describe(el);
+    const hint = findHint(el);
+    hinted = hint?.el;
+    Object.assign(info, { hint: hint?.reason, jumped });
     lastPicked = el;
     stop();
     browser.runtime.sendMessage({ type: 'picked', info }).catch(() => {});
   }
 
-  function flash(el) {
-    const marker = createOverlay();
-    marker.show(el);
-    setTimeout(marker.remove, 1200);
+  function flash(el, ms = 1200) {
+    const shown = createOverlay();
+    shown.show(el);
+    setTimeout(shown.remove, ms);
+    return shown;
+  }
+
+  // The time limit covers a sidebar that is closed while its button is hovered.
+  function outline(el) {
+    marker?.remove();
+    marker = el ? flash(el, 5000) : null;
   }
 
   function pickAgain(el) {
-    finish(el);
+    outline(null);
+    finish(el, true);
     flash(el);
   }
 
@@ -162,19 +251,35 @@
 
   // false = this frame ends here, the parent has to be looked up in the frame around it
   function pickParent() {
+    trail.push(lastPicked);
     const parent = lastPicked && parentOf(lastPicked);
     if (!parent || (window !== window.top && parent === document.documentElement)) return false;
     pickAgain(parent);
     return true;
   }
 
-  function pickFrame(frameId) {
-    for (const root of selector.deepRoots(document)) {
-      for (const frame of root.querySelectorAll('iframe, frame')) {
-        if (browser.runtime.getFrameId(frame) === frameId) pickAgain(frame);
-      }
-    }
+  function findFrame(frameId) {
+    return selector.deepRoots(document).flatMap((root) => [...root.querySelectorAll('iframe, frame')])
+      .find((frame) => browser.runtime.getFrameId(frame) === frameId);
   }
+
+  function pickFrame(frameId) {
+    const frame = findFrame(frameId);
+    if (frame) pickAgain(frame);
+  }
+
+  function pickHint() {
+    trail.push(lastPicked);
+    if (hinted) pickAgain(hinted);
+  }
+
+  function pickBack() {
+    const el = trail.pop();
+    if (el) pickAgain(el);
+  }
+
+  const outlineHint = (on) => outline(on ? hinted : null);
+  const outlineFrame = (frameId, on) => outline(on ? findFrame(frameId) : null);
 
   function toggleListeners(method) {
     window[method]('mousemove', onMove, true);
@@ -188,6 +293,7 @@
   function start() {
     if (picking || !document.documentElement) return;
     picking = true;
+    trail = [];
     overlay = createOverlay();
     overlay.hide();
     toggleListeners('addEventListener');
@@ -210,5 +316,5 @@
     }
   }
 
-  TDM.picker = { start, stop, key, count, pickParent, pickFrame, flashFirst };
+  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, outlineHint, outlineFrame, flashFirst };
 })();
