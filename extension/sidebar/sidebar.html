@@ -16,7 +16,18 @@
     </div>
     <label class="field"><span>Palette</span><select id="palette"></select></label>
     <div id="swatches" aria-hidden="true"></div>
-    <p class="credit">Colors from <a href="https://github.com/navarasu/onedark.nvim" target="_blank" rel="noopener noreferrer">onedark.nvim</a> by navarasu (MIT)</p>
+    <p class="credit" id="credit-onedark">Colors from <a href="https://github.com/navarasu/onedark.nvim" target="_blank" rel="noopener noreferrer">onedark.nvim</a> by navarasu (MIT)</p>
+    <p class="credit" id="credit-imported"></p>
+    <div class="row">
+      <button id="palette-import" title="Palette exported here, or a Base16 file">Import palette</button>
+      <button id="palette-export">Export</button>
+      <button id="palette-delete">Delete</button>
+      <input id="palette-file" type="file" accept=".json,.yaml,.yml" multiple hidden>
+    </div>
+    <form id="palette-link" class="row">
+      <input id="palette-url" type="text" aria-label="GitHub link to a palette file" placeholder="GitHub link to a palette file" spellcheck="false" autocomplete="off">
+      <button id="palette-load">Load</button>
+    </form>
     <div class="row">
       <button id="pick" class="primary" title="Alt+Shift+P">Pick element</button>
       <button id="undo" disabled>Undo</button>
@@ -56,6 +67,8 @@
   <div id="choices" popover role="listbox"></div>
 
   <script src="../lib/palettes.js"></script>
+  <script src="../lib/color.js"></script>
+  <script src="../lib/palette-file.js"></script>
   <script src="../lib/rules.js"></script>
   <script src="../lib/store.js"></script>
   <script src="sidebar.js"></script>

@@ -1,4 +1,4 @@
-const { PALETTES, ROLES, rules, store } = TDM;
+const { ROLES, rules, store, paletteFile } = TDM;
 const $ = (id) => document.getElementById(id);
 
 const COLOR_PROPS = {
@@ -29,6 +29,7 @@ const fixedTab = Number(new URLSearchParams(location.search).get('tab')) || null
 let tab = null;
 let place = null; // { host, path }
 let site = null;
+let palettes = {};
 let paletteName = TDM.DEFAULT_PALETTE;
 let edit = null;
 let picked = null; // { single, similar, computed, frameId }
@@ -149,7 +150,7 @@ function colorRow([prop, label]) {
   const isCustom = value && !value.startsWith('@') && value !== 'transparent';
   const select = colorDropdown(label, [
     { value: '', text: 'unchanged', color: picked?.computed[prop] },
-    ...Object.entries(PALETTES[paletteName]).map(([name, color]) => ({ value: `@${name}`, text: name, color })),
+    ...Object.entries(palettes[paletteName].colors).map(([name, color]) => ({ value: `@${name}`, text: name, color })),
     { value: 'transparent', text: 'transparent' },
     { value: 'custom', text: 'custom…', color: isCustom ? value : RAINBOW },
   ], isCustom ? 'custom' : value, (choice) => {
@@ -246,8 +247,12 @@ function renderSite() {
 }
 
 function renderPalette() {
-  const palette = PALETTES[paletteName];
-  $('palette').value = paletteName;
+  const { colors: palette, builtIn, author } = palettes[paletteName];
+  $('palette').replaceChildren(...options(Object.entries(palettes).map(([id, p]) => [id, p.name]), paletteName));
+  $('credit-onedark').hidden = !builtIn;
+  $('credit-imported').hidden = builtIn;
+  $('credit-imported').textContent = author ? `Imported palette by ${author}` : 'Imported palette';
+  $('palette-delete').hidden = builtIn;
   for (const [name, value] of Object.entries(palette)) document.documentElement.style.setProperty(`--tdm-${name}`, value);
   $('swatches').replaceChildren(...Object.values(palette).map((value) => {
     const i = element('i');
@@ -301,12 +306,79 @@ function useSelector(selector) {
   return changeEdit((e) => { e.selector = selector; }).then(renderEditor);
 }
 
-$('palette').append(...options(Object.keys(PALETTES).map((name) => [name, `Onedark ${name}`]), paletteName));
-$('palette').addEventListener('change', () => {
-  paletteName = $('palette').value;
-  store.savePaletteName(paletteName);
+async function choosePalette(id) {
+  palettes = await store.getPalettes();
+  paletteName = id;
+  await store.savePaletteName(id);
   renderPalette();
-  if (edit) renderProps();
+  renderProps();
+}
+
+function download(text, fileName) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  element('a', { href: url, download: fileName }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+$('palette').addEventListener('change', () => choosePalette($('palette').value));
+$('palette-import').addEventListener('click', () => $('palette-file').click());
+
+// sources: [{ name, read: async () => text }]
+async function importPalettes(sources) {
+  const imported = [];
+  const problems = [];
+  for (const { name, read } of sources) {
+    try {
+      const text = await read();
+      if (text.length > 100_000) throw new Error('file is too large');
+      imported.push(paletteFile.parse(text, name));
+    } catch (error) {
+      problems.push(`${name}: ${error.message}.`);
+    }
+  }
+  if (imported.length) await choosePalette((await store.addPalettes(imported)).at(-1));
+  $('status').textContent = [
+    imported.length ? `Imported ${imported.map((p) => p.name).join(', ')}.` : '', ...problems,
+  ].filter(Boolean).join(' ');
+  return !problems.length;
+}
+
+async function readGithubFile(link) {
+  const url = paletteFile.githubRawUrl(link);
+  const response = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(10000) })
+    .catch(() => { throw new Error('GitHub could not be reached'); });
+  if (response.status === 404) throw new Error('not found, or the repository is private');
+  if (!response.ok) throw new Error(`GitHub answered with error ${response.status}`);
+  return response.text();
+}
+
+$('palette-file').addEventListener('change', () => {
+  const files = [...$('palette-file').files];
+  $('palette-file').value = '';
+  importPalettes(files.map((file) => ({ name: file.name, read: () => file.text() })));
+});
+$('palette-link').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const link = $('palette-url').value.trim();
+  if (!link) return;
+  const name = decodeURIComponent(link.split(/[?#]/)[0].split('/').pop()) || 'Link';
+  $('palette-load').disabled = true;
+  $('status').textContent = 'Loading…';
+  const ok = await importPalettes([{ name, read: () => readGithubFile(link) }]);
+  $('palette-load').disabled = false;
+  if (ok) $('palette-url').value = '';
+});
+$('palette-export').addEventListener('click', () => {
+  const palette = palettes[paletteName];
+  const author = palette.builtIn ? 'navarasu (onedark.nvim, MIT)' : palette.author;
+  download(paletteFile.serialize({ ...palette, author }), `palette-${palette.name.replace(/[^\w-]+/g, '-')}.json`);
+});
+$('palette-delete').addEventListener('click', async () => {
+  const { name } = palettes[paletteName];
+  if (!confirm(`Delete the palette "${name}"?`)) return;
+  await store.removePalette(paletteName);
+  await choosePalette(TDM.DEFAULT_PALETTE);
+  $('status').textContent = `Deleted ${name}.`;
 });
 for (const radio of document.querySelectorAll('[name="mode"]')) {
   radio.addEventListener('change', () => save(() => { site.mode = radio.value; }));
@@ -357,9 +429,7 @@ $('done').addEventListener('click', () => {
 
 $('export').addEventListener('click', () => {
   const data = JSON.stringify({ host: place.host, mode: site.mode, edits: site.edits }, null, 2);
-  const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-  element('a', { href: url, download: `dark-mode-${place.host}.json` }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  download(data, `dark-mode-${place.host}.json`);
 });
 $('import').addEventListener('click', () => $('import-file').click());
 $('import-file').addEventListener('change', async () => {
@@ -380,6 +450,7 @@ browser.tabs.onUpdated.addListener((id, { url }) => { if (url && id === tab?.id)
 browser.windows.onFocusChanged.addListener(() => loadTab());
 
 (async () => {
+  palettes = await store.getPalettes();
   paletteName = await store.getPaletteName();
   renderPalette();
   await loadTab(true);

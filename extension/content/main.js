@@ -1,7 +1,7 @@
 (() => {
   if (!(document instanceof HTMLDocument) || !/html/.test(document.contentType)) return;
 
-  const { engine, picker, detect, rules, PALETTES } = TDM;
+  const { engine, picker, detect, rules } = TDM;
   const isTop = window === window.top;
   let insertedCss = '';
   let currentPalette = null;
@@ -15,14 +15,15 @@
     const { mode, bright } = state;
     // Without a verdict for this address yet, keep what the page shows now.
     const active = mode === 'on' || (mode === 'auto' && (bright ?? engine.isActive()));
-    const css = rules.buildCss({ ...state, palette: PALETTES[state.palette], active });
+    const css = rules.buildCss({ ...state, active });
     if (css !== insertedCss) {
       await browser.runtime.sendMessage({ type: 'css', insert: css, remove: insertedCss });
       insertedCss = css;
     }
-    if (!active || currentPalette !== state.palette) engine.stop();
-    if (active) engine.start({ palette: PALETTES[state.palette], frameKind: isTop ? 'top' : 'frame' });
-    currentPalette = state.palette;
+    const palette = JSON.stringify(state.palette);
+    if (!active || currentPalette !== palette) engine.stop();
+    if (active) engine.start({ palette: state.palette, frameKind: isTop ? 'top' : 'frame' });
+    currentPalette = palette;
   }
 
   function refresh() {

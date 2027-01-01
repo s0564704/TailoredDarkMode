@@ -10,6 +10,7 @@ button, input, select, textarea {
   font: inherit; color: var(--tdm-text); background: var(--tdm-sunken);
   border: 1px solid var(--tdm-border-strong); border-radius: 4px; padding: 4px 8px; min-width: 0;
 }
+#palette-url { flex: 1; }
 textarea, #selector, #path { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
 textarea { resize: vertical; display: block; }
 button { flex-shrink: 0; background: var(--tdm-raised); cursor: pointer; white-space: nowrap; }

@@ -1,6 +1,8 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Key, Origin } from 'selenium-webdriver';
 import { launch, DARK } from './helper.js';
 
@@ -129,6 +131,31 @@ test('edits survive a reload, work with the base off and follow the palette', as
   await b.until(() => b.css('#second', 'background-color'), 'rgb(33, 40, 59)');
   await b.setMode('auto');
   await b.until(() => b.css('body', 'background-color'), 'rgb(26, 33, 46)');
+});
+
+test('an imported palette is applied, survives a reload and can be deleted', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tdm-palette-'));
+  const status = () => run("return document.getElementById('status').textContent");
+  const hex = ['101820', '202830', '303840', '607080', '90a0b0', 'd0d8e0', 'e0e8f0', 'ffffff', 'ff0000', 'ff8800', 'ffff00', '00ff00', '00ffff', '0088ff', 'ff00ff', '884400'];
+  writeFileSync(join(dir, 'ocean.yaml'), `name: "Ocean"\nauthor: "Jane"\npalette:\n${hex.map((h, i) => `  base0${i.toString(16).toUpperCase()}: "#${h}"`).join('\n')}`);
+  writeFileSync(join(dir, 'broken.json'), '{"colors":{"bg":"#000"}}');
+  await b.editor();
+  await b.driver.findElement({ id: 'palette-file' }).sendKeys(`${join(dir, 'ocean.yaml')}\n${join(dir, 'broken.json')}`);
+  await b.until(status, /^Imported Ocean\. broken\.json: missing or invalid colors: sunken/);
+  await shot('palette');
+  const url = await b.driver.findElement({ id: 'palette-url' });
+  await url.sendKeys('https://example.com/a.yaml', Key.ENTER);
+  await b.until(status, 'a.yaml: only https links to files on GitHub work.');
+  await url.clear();
+  await b.open('/form');
+  await b.until(() => b.css('body', 'background-color'), 'rgb(16, 24, 32)');
+  await b.editor();
+  await run("document.getElementById('palette-delete').click()");
+  await b.driver.switchTo().alert().accept();
+  await b.until(status, 'Deleted Ocean.');
+  await b.page();
+  await b.until(() => b.css('body', 'background-color'), DARK.bg);
+  rmSync(dir, { recursive: true });
 });
 
 test('an edit can be limited to a path', async () => {

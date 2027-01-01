@@ -28,11 +28,17 @@ Turn off other dark mode extensions and userscripts on the same pages.
 All palettes are the dark styles of [onedark.nvim](https://github.com/navarasu/onedark.nvim) by navarasu, used under the
 MIT license (`extension/lib/onedark-LICENSE.txt`). The default is its "dark" style.
 
+**Import palette** reads palettes exported here and [Base16 scheme files](https://github.com/tinted-theming/schemes/tree/spec-0.11/base16)
+(`.yaml`, dark ones only), several at once. A link to such a file on GitHub works too. It is loaded once, so later
+changes there need a new import. Palettes are stored in the Firefox profile. To make your own palette, export one,
+change the hex values and the name, and import it again.
+
 ## Develop
 
 - `npm run test:unit`, `npm run test:firefox` (headless Firefox, own temporary profile), `npm run lint`
 - `npm start` opens a test Firefox with the extension
 - `extension/lib/palettes.js`: palettes and roles
+- `extension/lib/palette-file.js`: palette import and export
 - `extension/lib/color.js`: which color becomes which slot
 - `extension/lib/rules.js`: base CSS, site presets, edits to CSS
 - `extension/content/engine.js`: rewrites the page's stylesheets

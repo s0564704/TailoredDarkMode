@@ -5,10 +5,10 @@ const send = (tabId, message) => browser.tabs.sendMessage(tabId, message).catch(
 const handlers = {
   async state(_, { tab }) {
     const { host, path } = store.locate(tab.url);
-    const [site, palette, bright] = await Promise.all([
-      store.getSite(host), store.getPaletteName(), store.getVerdict(tab.url),
+    const [site, name, palettes, bright] = await Promise.all([
+      store.getSite(host), store.getPaletteName(), store.getPalettes(), store.getVerdict(tab.url),
     ]);
-    return { ...site, host, path, palette, bright };
+    return { ...site, host, path, palette: palettes[name].colors, bright };
   },
 
   async css({ insert, remove }, { tab, frameId }) {

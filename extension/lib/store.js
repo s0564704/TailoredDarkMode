@@ -12,9 +12,31 @@
     else await browser.storage.local.set({ [key(host)]: site });
   }
 
+  const BUILT_IN = Object.fromEntries(Object.entries(TDM.PALETTES)
+    .map(([id, colors]) => [id, { name: `Onedark ${id}`, colors, builtIn: true }]));
+
+  // Imported palettes are stored as { "user:<name>": { name, author, colors } }.
+  async function getPalettes() {
+    const { palettes } = await browser.storage.local.get('palettes');
+    return { ...BUILT_IN, ...palettes };
+  }
+
+  async function addPalettes(list) {
+    const { palettes } = await browser.storage.local.get('palettes');
+    const added = Object.fromEntries(list.map((p) => [`user:${p.name.toLowerCase()}`, p]));
+    await browser.storage.local.set({ palettes: { ...palettes, ...added } });
+    return Object.keys(added);
+  }
+
+  async function removePalette(id) {
+    const { palettes } = await browser.storage.local.get('palettes');
+    delete palettes?.[id];
+    await browser.storage.local.set({ palettes: palettes || {} });
+  }
+
   async function getPaletteName() {
     const { palette } = await browser.storage.local.get('palette');
-    return palette in TDM.PALETTES ? palette : TDM.DEFAULT_PALETTE;
+    return Object.hasOwn(await getPalettes(), palette) ? palette : TDM.DEFAULT_PALETTE;
   }
 
   const savePaletteName = (palette) => browser.storage.local.set({ palette });
@@ -34,6 +56,6 @@
   const saveVerdict = (url, bright) => browser.storage.session.set({ [verdictKey(url)]: bright });
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    store: { getSite, saveSite, getPaletteName, savePaletteName, locate, getVerdict, saveVerdict },
+    store: { getSite, saveSite, getPalettes, addPalettes, removePalette, getPaletteName, savePaletteName, locate, getVerdict, saveVerdict },
   });
 })();
