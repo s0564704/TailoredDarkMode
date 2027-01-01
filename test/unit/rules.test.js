@@ -66,3 +66,13 @@ test('recognises StyleX classes by the company they keep', () => {
     assert.ok(!S.isAtomic(words.split(' ')), words);
   }
 });
+
+test('an edit can reach inside without beating edits on the children', () => {
+  const edit = { selector: '#a, .b', props: { color: 'red' } };
+  const block = ' {\n  color: red !important;\n}\n';
+  assert.equal(R.editToCss({ ...edit, inside: 'children' }), `#a, .b${block}:where(#a, .b) > *${block}`);
+  assert.equal(R.editToCss({ ...edit, inside: 'all' }), `#a, .b${block}:where(#a, .b) *${block}`);
+  assert.equal(R.editToCss({ ...edit, selector: 'a::before', inside: 'all' }), `a::before${block}`);
+  assert.equal(R.sanitizeEdits([{ ...edit, inside: 'all' }])[0].inside, 'all');
+  assert.ok(!('inside' in R.sanitizeEdits([{ ...edit, inside: 'x' }])[0]));
+});

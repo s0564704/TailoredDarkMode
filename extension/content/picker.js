@@ -221,11 +221,11 @@
     return hint && { reason: hint.reason, el: elements[hint.index] || null };
   }
 
-  function finish(el, jumped = false) {
+  function finish(el, jumped = false, reopened = '') {
     const info = describe(el);
     const hint = findHint(el);
     hinted = hint?.el;
-    Object.assign(info, { hint: hint?.reason, jumped });
+    Object.assign(info, { hint: hint?.reason, jumped, reopened });
     lastPicked = el;
     stop();
     browser.runtime.sendMessage({ type: 'picked', info }).catch(() => {});
@@ -250,11 +250,13 @@
     flash(el);
   }
 
-  function flashFirst(text) {
+  function reopen(text) {
     for (const root of selector.deepRoots(document)) {
       const el = root.querySelector(text);
       if (!el) continue;
       el.scrollIntoView({ block: 'nearest' });
+      trail = [];
+      finish(el, false, text);
       flash(el);
       return;
     }
@@ -327,5 +329,5 @@
     }
   }
 
-  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, outlineHint, outlineFrame, flashFirst };
+  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, outlineHint, outlineFrame, reopen };
 })();

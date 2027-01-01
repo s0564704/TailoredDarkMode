@@ -1,48 +1,52 @@
 (() => {
   const AXES = ['width', 'height'];
-  const SHARED = ['box-sizing', 'flex-basis', 'flex-shrink'];
+  const FULL = { width: ['100%'], height: ['100%', '100vh'] };
   const FILLS = {
     width: { id: 'wide', label: 'Full width', hint: 'Use all the width the container has' },
     height: { id: 'tall', label: 'Full height', hint: 'Use all the height of the container, or of the window if the container only follows its content' },
   };
-  const FULL = { width: ['100%'], height: ['100%', '100vh'] };
+  // min: 100% would push flex neighbours out. Shrinking before them fills just the space they leave.
+  const FLEX = { 'flex-basis': 'auto', 'flex-shrink': '9999' };
   const STEPS = { px: 10, rem: 1, em: 1 };
 
-  function build(axis, value) {
-    const min = `min-${axis}`;
-    const max = `max-${axis}`;
-    // min: 100% would push flex neighbours out. Shrinking before them fills just the space they leave.
-    if (value === '100%') return { [axis]: value, [max]: 'none', 'box-sizing': 'border-box', 'flex-basis': 'auto', 'flex-shrink': '9999' };
-    // The plain width stretches shrink-to-fit parents, where a percentage alone has nothing to refer to.
-    if (axis === 'width') return { width: value, [min]: `min(${value}, 100%)`, [max]: '100%', 'box-sizing': 'border-box' };
-    return { height: value, [min]: value, [max]: 'none', 'box-sizing': 'border-box' };
+  const fills = (props, axis) => FULL[axis].includes(props[axis]);
+  const isFull = (props, axis) => fills(props, axis) && props[`max-${axis}`] === 'none';
+
+  // Until 0.1.0 a typed size was saved as width, min-width and max-width together.
+  const isLegacy = (props, axis) => !!props[axis] && (axis === 'width'
+    ? props['min-width'] === `min(${props.width}, 100%)`
+    : props['min-height'] === props.height && props['max-height'] === 'none');
+
+  const minimum = (props, axis) => (isLegacy(props, axis) ? props[axis] : props[`min-${axis}`]) || '';
+
+  function tidy(props) {
+    const full = AXES.some((axis) => fills(props, axis));
+    if (!full) for (const [k, v] of Object.entries(FLEX)) if (props[k] === v) delete props[k];
+    if (!full && !AXES.some((axis) => props[`min-${axis}`]) && props['box-sizing'] === 'border-box') delete props['box-sizing'];
+    return props;
   }
 
-  const added = (props, axis) =>
-    Object.entries(props[axis] ? build(axis, props[axis]) : {}).filter(([k, v]) => props[k] === v).map(([k]) => k);
-
-  const isBuilt = (props, axis) => !!props[axis]
-    && Object.entries(build(axis, props[axis])).every(([k, v]) => SHARED.includes(k) || props[k] === v);
+  function without(props, ...names) {
+    return Object.fromEntries(Object.entries(props).filter(([k]) => !names.includes(k)));
+  }
 
   function clear(props, axis) {
-    const next = { ...props };
-    const other = AXES.find((a) => a !== axis);
-    const needed = isBuilt(props, other) ? added(props, other) : [];
-    for (const prop of added(props, axis)) if (!needed.includes(prop)) delete next[prop];
-    return next;
+    const max = `max-${axis}`;
+    if (isLegacy(props, axis)) return tidy(without(props, axis, `min-${axis}`, max));
+    if (!fills(props, axis)) return { ...props };
+    return tidy(props[max] === 'none' ? without(props, axis, max) : without(props, axis));
   }
-
-  function set(props, axis, value) {
-    const next = clear(props, axis);
-    if (!value) return next;
-    for (const prop of [axis, `min-${axis}`, `max-${axis}`]) delete next[prop];
-    return Object.assign(next, build(axis, value));
-  }
-
-  const isFull = (props, axis) => FULL[axis].includes(props[axis]) && props[`max-${axis}`] === 'none';
 
   function toggleFull(props, axis, canFill = true) {
-    return set(props, axis, isFull(props, axis) ? '' : canFill ? '100%' : '100vh');
+    if (isFull(props, axis)) return clear(props, axis);
+    const rest = without(clear(props, axis), axis, `max-${axis}`);
+    return { ...rest, [axis]: canFill ? '100%' : '100vh', [`max-${axis}`]: 'none', 'box-sizing': 'border-box', ...FLEX };
+  }
+
+  function setMin(props, axis, value) {
+    const min = `min-${axis}`;
+    const rest = without(isLegacy(props, axis) ? clear(props, axis) : props, min);
+    return tidy(value ? { ...rest, [min]: value, 'box-sizing': 'border-box' } : rest);
   }
 
   // '' for an empty field, null for anything that is not a size.
@@ -59,12 +63,21 @@
   }
 
   // Same shape as the presets, so both can be listed together.
-  const describe = (props) => AXES.filter((axis) => parse(props[axis] || '')).map((axis) => ({
-    done: isFull(props, axis) ? `full ${axis}` : `${props[axis]} ${axis === 'width' ? 'wide' : 'high'}`,
-    props: Object.fromEntries(added(props, axis).map((prop) => [prop, props[prop]])),
-  }));
+  function describe(props) {
+    const used = (...names) => Object.fromEntries(names.filter((k) => k in props).map((k) => [k, props[k]]));
+    return AXES.flatMap((axis) => {
+      const [min, max, side] = [`min-${axis}`, `max-${axis}`, axis === 'width' ? 'wide' : 'high'];
+      const names = [];
+      if (isFull(props, axis)) names.push({ done: `full ${axis}`, props: used(axis, max, 'box-sizing', ...Object.keys(FLEX)) });
+      else if (parse(props[axis] || '') && !isLegacy(props, axis)) names.push({ done: `${props[axis]} ${side}`, props: used(axis) });
+      if (minimum(props, axis)) {
+        names.push({ done: `at least ${minimum(props, axis)} ${side}`, props: used(min, 'box-sizing', ...(isLegacy(props, axis) ? [axis, max] : [])) });
+      }
+      return names;
+    });
+  }
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    size: { AXES, FILLS, clear, set, isFull, toggleFull, parse, step, describe },
+    size: { AXES, FILLS, clear, minimum, setMin, isFull, toggleFull, parse, step, describe },
   });
 })();

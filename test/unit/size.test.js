@@ -2,42 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/size.js';
 
-const { clear, set, isFull, toggleFull, parse, step } = globalThis.TDM.size;
+const { clear, minimum, setMin, isFull, toggleFull, parse, step, describe } = globalThis.TDM.size;
+const words = (props) => describe(props).map((d) => d.done);
 
-test('an exact size sets a minimum and clears without leftovers', () => {
-  const props = set({ color: '@text' }, 'width', '600px');
-  assert.deepEqual(props, { color: '@text', width: '600px', 'min-width': 'min(600px, 100%)', 'max-width': '100%', 'box-sizing': 'border-box' });
-  assert.deepEqual(set(props, 'width', ''), { color: '@text' });
+test('a minimum size is set and cleared without leftovers', () => {
+  const props = setMin({ color: '@text' }, 'width', '600px');
+  assert.deepEqual(props, { color: '@text', 'min-width': '600px', 'box-sizing': 'border-box' });
+  assert.deepEqual(setMin(props, 'width', ''), { color: '@text' });
 });
 
-test('full and exact sizes replace each other on their axis', () => {
-  const full = toggleFull(set({ 'max-width': '50px' }, 'width', '600px'), 'width');
-  assert.ok(isFull(full, 'width'));
-  assert.ok(!('min-width' in full));
-  assert.deepEqual(set(full, 'width', '600px'), set({}, 'width', '600px'));
+test('full size and minimum size are independent, in any order', () => {
+  const full = toggleFull({}, 'width');
+  const both = setMin(full, 'width', '300px');
+  assert.ok(isFull(both, 'width'));
+  assert.deepEqual(toggleFull(setMin({}, 'width', '300px'), 'width'), both);
+  assert.deepEqual(setMin(both, 'width', ''), full);
+  assert.deepEqual(toggleFull(both, 'width'), setMin({}, 'width', '300px'));
   assert.deepEqual(toggleFull(full, 'width'), {});
+  assert.deepEqual(words(both), ['full width', 'at least 300px wide']);
 });
 
 test('the axes share values but do not take them from each other', () => {
-  const both = set(toggleFull({}, 'width'), 'height', '200px');
-  assert.deepEqual(set(both, 'width', ''), set({}, 'height', '200px'));
-  assert.deepEqual(set(both, 'height', ''), toggleFull({}, 'width'));
   const full = toggleFull(toggleFull({}, 'width'), 'height');
   assert.deepEqual(toggleFull(full, 'width'), toggleFull({}, 'height'));
-  assert.deepEqual(clear(set({ height: '50px' }, 'width', '600px'), 'width'), { height: '50px' });
+  const both = setMin(toggleFull({}, 'width'), 'height', '200px');
+  assert.deepEqual(toggleFull(both, 'width'), setMin({}, 'height', '200px'));
 });
 
 test('full height uses the window when the container has no height', () => {
   const props = toggleFull({}, 'height', false);
   assert.equal(props.height, '100vh');
-  assert.ok(isFull(props, 'height'));
   assert.deepEqual(toggleFull(props, 'height', true), {});
 });
 
-test('old full width edits are recognised and switch off', () => {
-  const old = { color: 'red', width: '100%', 'max-width': 'none' };
-  assert.ok(isFull(old, 'width'));
-  assert.deepEqual(toggleFull(old, 'width'), { color: 'red' });
+test('edits saved by earlier versions are recognised and switch off', () => {
+  const full = { color: 'red', width: '100%', 'max-width': 'none' };
+  assert.deepEqual(toggleFull(full, 'width'), { color: 'red' });
+  const typed = { width: '600px', 'min-width': 'min(600px, 100%)', 'max-width': '100%', height: '90px', 'min-height': '90px', 'max-height': 'none', 'box-sizing': 'border-box' };
+  assert.equal(minimum(typed, 'width'), '600px');
+  assert.deepEqual(words(typed), ['at least 600px wide', 'at least 90px high']);
+  assert.deepEqual(setMin(setMin(typed, 'width', ''), 'height', ''), {});
+  assert.deepEqual(setMin(typed, 'width', '700px')['min-width'], '700px');
 });
 
 test('clearing keeps limits that were set by hand', () => {

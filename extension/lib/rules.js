@@ -47,6 +47,8 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
 
   const resolve = (value) => value.replace(/@([a-z][a-z-]*)/g, 'var(--tdm-$1)');
 
+  const INSIDE = { children: ' > *', all: ' *' };
+
   function editToCss(edit) {
     const selector = (edit.selector || '').trim();
     if (edit.enabled === false || !selector || unsafe(selector)) return '';
@@ -55,7 +57,11 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
       .concat(splitDeclarations(edit.css || ''))
       .filter(([, value]) => !unsafe(value))
       .map(([prop, value]) => `  ${prop}: ${resolve(value)} !important;`);
-    return declarations.length ? `${selector} {\n${declarations.join('\n')}\n}\n` : '';
+    if (!declarations.length) return '';
+    const block = ` {\n${declarations.join('\n')}\n}\n`;
+    const inside = INSIDE[edit.inside];
+    // :where() has no weight, so an edit made on the child itself always wins.
+    return selector + block + (inside && !selector.includes('::') ? `:where(${selector})${inside}${block}` : '');
   }
 
   function matchesPath(pattern, path) {
@@ -83,10 +89,11 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
       enabled: e.enabled !== false,
       props: strings(e.props),
       css: typeof e.css === 'string' ? e.css : '',
+      ...(Object.hasOwn(INSIDE, e.inside) ? { inside: e.inside } : {}),
     }));
   }
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    rules: { buildCss, editToCss, matchesPath, splitDeclarations, sanitizeEdits },
+    rules: { INSIDE, buildCss, editToCss, matchesPath, splitDeclarations, sanitizeEdits },
   });
 })();

@@ -20,8 +20,10 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
 - **Parent** selects the element around the picked one. Use it when something is hidden but its box stays, for example around embedded frames.
 - **Hint**: when the element around the picked one is probably the one you want, a line below says why and selects it in one click. **Back** returns.
-- **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, To front, No backdrop, Invert. Click again to undo one.
-- **Size**: type a width or height (`600`, `50%`, `20rem`) to make something bigger, or use Full width / Full height. An empty field restores the original.
+- **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, To front, Full width, Full height, No backdrop, Invert. Click again to undo one.
+- **Minimum size**: type a width or height (`600`, `50%`, `20rem`) to make something bigger. It never shrinks anything; an empty field restores the original.
+- **Changes apply to**: the element, also its children, or everything inside. Edits made on a child itself always win.
+- **Move changes to parent** takes the changes off the element and puts them on the one around it.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
 - **Border**: the buttons under the border color put a 1px line on all sides or on single ones. A color alone also draws a border if there is none.
 - **Size and position**, **Custom CSS** and **Selector and path** are folded away below.

@@ -38,15 +38,29 @@
         <button id="back" title="Select the element picked before">Back</button>
         <button id="use-hint" data-icon="parent">Select it</button>
       </div>
+      <div class="spread">
+        <p id="inside-label">Changes apply to</p>
+        <div id="inside" class="segmented" role="group" aria-labelledby="inside-label">
+          <button data-inside="" title="Only the element itself">Element</button>
+          <button data-inside="children" title="The element and its direct children">+ Children</button>
+          <button data-inside="all" title="The element and everything inside it">+ All inside</button>
+        </div>
+        <button id="move-up" data-icon="moveUp" title="Take the changes off this element and put them on the one around it">Move changes to parent</button>
+      </div>
     </section>
 
     <section><h2>Actions</h2><div id="actions" class="tiles"></div></section>
-    <section><h2>Size</h2><div id="sizes"></div><div id="fills" class="tiles"></div></section>
     <section><h2>Style as</h2><div id="roles" class="tiles"></div></section>
     <section>
       <h2>Colors</h2>
       <div id="colors"></div>
       <details id="more-colors"><summary>Outline and icons <b class="badge"></b></summary><div id="colors-more"></div></details>
+    </section>
+
+    <section>
+      <h2>Minimum size</h2>
+      <p class="note">Makes small fields bigger, never smaller.</p>
+      <div id="sizes"></div>
     </section>
 
     <section class="advanced">

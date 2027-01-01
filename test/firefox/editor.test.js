@@ -50,6 +50,7 @@ before(async () => {
         <div class="box"><textarea id="limited"></textarea></div>
         <div class="box row"><textarea id="flexed" cols="10" rows="2" style="flex:none"></textarea><div id="neighbour">next</div></div>
         <div class="shrink"><textarea id="shrunk" cols="10" rows="2"></textarea></div>`,
+      '/family': `<style>div,span{display:block;padding:6px}</style><div class="outer"><div class="inner"><span class="leaf">leaf <b class="deep">deep</b></span><span class="own">own</span></div></div>`,
       '/other': '<div class="css-1x2y3z-DivCard">other</div>',
     },
   });
@@ -78,6 +79,11 @@ async function pick(x, y, keys = []) {
 async function setSelect(prop, v) {
   await run(`const s = document.querySelector('[data-prop="' + arguments[0] + '"] select');
     s.value = arguments[1]; s.dispatchEvent(new Event('change'))`, prop, v);
+}
+
+async function setColor(prop, slot) {
+  await run('document.querySelector(`[data-prop="${arguments[0]}"] .choice`).click()', prop);
+  await run('document.querySelector(`#choices [data-value="${arguments[0]}"]`).click()', slot);
 }
 
 const center = async (selector) => {
@@ -394,8 +400,8 @@ test('sizes make small elements bigger and can be taken back', async () => {
     await b.editor();
   };
   const type = (axis, text) => run("const i = document.getElementById('size-' + arguments[0]); i.value = arguments[1]; i.dispatchEvent(new Event('change'))", axis, text);
-  const fill = (id) => run('document.querySelector(`#fills [data-preset=${arguments[0]}]`).click()', id);
-  const pressed = (id) => run('return document.querySelector(`#fills [data-preset=${arguments[0]}]`).ariaPressed', id);
+  const fill = (id) => run('document.querySelector(`#actions [data-preset=${arguments[0]}]`).click()', id);
+  const pressed = (id) => run('return document.querySelector(`#actions [data-preset=${arguments[0]}]`).ariaPressed', id);
   const edits = () => run("return document.querySelectorAll('#edits li').length");
   const badge = () => run("return document.querySelector('#layout-box .badge').textContent");
   const pickId = async (id) => {
@@ -415,22 +421,23 @@ test('sizes make small elements bigger and can be taken back', async () => {
     ['plain', '500x200', '300x150'],
     ['inline', `500x${windowHeight}`, '300x150'],
     ['limited', '500x200', '300x150'],
-    ['flexed', '420x200', '300x150'],
+    ['flexed', '420x200', '300x200'],
     ['shrunk', null, '300x150'],
   ]) {
     const original = await pickId(id);
+    await type('width', '300');
+    await type('height', '150px');
+    await becomes(id, exact);
     if (full) {
       await fill('wide');
       await fill('tall');
       await becomes(id, full);
       assert.equal(await pressed('wide'), 'true');
-      assert.equal(await pressed('tall'), 'true');
+      assert.equal(await value('size-width'), '300px');
+      await fill('wide');
+      await fill('tall');
+      await becomes(id, exact);
     }
-    await type('width', '300');
-    await type('height', '150px');
-    await becomes(id, exact);
-    assert.equal(await pressed('wide'), 'false');
-    assert.equal(await pressed('tall'), 'false');
     await type('width', '');
     await type('height', '');
     await becomes(id, original);
@@ -440,7 +447,7 @@ test('sizes make small elements bigger and can be taken back', async () => {
   await pickId('plain');
   await type('width', '900');
   await type('height', '20rem');
-  await becomes('plain', '500x320');
+  await becomes('plain', '900x320');
   await run("document.documentElement.style.width = '330px'; document.body.style.width = '302px'; document.getElementById('sizes').scrollIntoView({ block: 'center' })");
   await shot('size');
   await run("document.documentElement.style.width = document.body.style.width = ''");
@@ -450,14 +457,79 @@ test('sizes make small elements bigger and can be taken back', async () => {
   await run("document.getElementById('done').click()");
   assert.equal(await run("return document.activeElement.id + document.getElementById('editor').hidden"), 'size-widthfalse');
   await fill('wide');
-  await b.until(() => value('size-width'), '100%');
+  await b.until(() => pressed('wide'), 'true');
+  assert.equal(await value('size-width'), '900px');
   const row = (prop) => run("return document.querySelector(`#layout [data-prop=${arguments[0]}] input`).value", prop);
   assert.equal(await row('width'), '100%');
   await run("const i = document.querySelector('#layout [data-prop=width] input'); i.value = '250'; i.dispatchEvent(new Event('change'))");
-  await b.until(() => value('size-width'), '250px');
+  await b.until(() => pressed('wide'), 'false');
   assert.equal(await pressed('wide'), 'false');
   assert.equal(await row('max-width'), '');
   const before = await edits();
   await run("document.getElementById('delete').click()");
   await b.until(edits, before - 1);
+});
+
+test('changes apply to children, move to the parent and come back with undo', async () => {
+  await b.open('/family');
+  const color = (selector) => () => b.css(selector, 'background-color');
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const [green, red, none] = ['rgb(152, 195, 121)', 'rgb(232, 102, 113)', 'rgba(0, 0, 0, 0)'];
+  const sees = async (expected) => {
+    await b.page();
+    for (const [selector, value] of Object.entries(expected)) await b.until(color(selector), value);
+    await b.editor();
+  };
+  await pick(...await center('.own'));
+  await setColor('background-color', '@danger');
+  await b.page();
+  const [x, y] = await center('.inner');
+  await pick(x - 9, y - 3);
+  assert.equal(await value('selector'), 'div.inner');
+  await setColor('background-color', '@success');
+  await sees({ '.inner': green, '.leaf': none });
+
+  await click('[data-inside=children]');
+  await sees({ '.inner': green, '.leaf': green, '.deep': none, '.own': red });
+  await b.until(() => run("return document.getElementById('count').textContent"), '1 match on this page, plus 2 inside');
+  await run("document.documentElement.style.width = '330px'; scrollTo(0, 0)");
+  await shot('family');
+  await run("document.documentElement.style.width = ''");
+  await click('[data-inside=all]');
+  await sees({ '.leaf': green, '.deep': green, '.own': red });
+  await click('[data-inside=""]');
+  await sees({ '.leaf': none, '.deep': none });
+
+  await click('#move-up');
+  await b.until(() => value('selector'), 'div.outer');
+  await sees({ '.outer': green, '.inner': none });
+  await click('#undo');
+  await sees({ '.outer': none, '.inner': green });
+
+  await click('#done');
+  await run("[...document.querySelectorAll('#edits .open')].find((o) => o.textContent.includes('div.inner')).click()");
+  await b.until(() => run("return document.getElementById('move-up').hidden"), false);
+  await click('#move-up');
+  await b.until(() => value('selector'), 'div.outer');
+  await sees({ '.outer': green, '.inner': none });
+});
+
+test('long selectors are cut off instead of widening the sidebar', async () => {
+  await b.editor();
+  await run(`const f = document.createElement('iframe'); f.id = 'narrow'; f.src = location.href;
+    f.style.cssText = 'position:fixed;inset:0;width:240px;height:700px;border:0;z-index:9'; document.body.append(f)`);
+  await b.driver.switchTo().frame(b.driver.findElement({ id: 'narrow' }));
+  await b.until(() => run("return !!document.querySelector('[name=mode]:checked')"), true);
+  const overflow = () => run('return document.documentElement.scrollWidth - document.documentElement.clientWidth');
+  const long = 'body > div:nth-of-type(2) > div > div > section > div:nth-of-type(3) > div[role="region"] > div';
+  await run(`onPicked({ single: arguments[0], similar: arguments[0], hint: 'background', box: { width: 1, height: 1 }, computed: { position: 'static' } }, 0);
+    document.querySelector('[data-preset=dim]').click()`, long);
+  await b.until(() => run("return document.getElementById('delete').disabled"), false);
+  await run("document.querySelectorAll('details').forEach((d) => { d.open = true; })");
+  assert.equal(await overflow(), 0);
+  await run("document.getElementById('done').click()");
+  assert.equal(await run("return document.getElementById('home').hidden"), false);
+  assert.equal(await overflow(), 0);
+  await b.driver.switchTo().defaultContent();
+  await run("document.getElementById('narrow').remove()");
 });

@@ -39,7 +39,19 @@
     return TDM.border.sync(next);
   }
 
-  function describe({ props, css }) {
+  const REACH = { children: 'with children', all: 'with everything inside' };
+
+  // Values of "from" win, sides of a border are put in order again.
+  function merge(into, from) {
+    return {
+      ...into,
+      props: TDM.border.sync({ ...into.props, ...from.props }),
+      css: [into.css.trim(), from.css.trim()].filter(Boolean).join('\n'),
+      ...(from.inside ? { inside: from.inside } : {}),
+    };
+  }
+
+  function describe({ props, css, inside }) {
     const used = (presets) => active(props, presets).map((id) => presets[id]);
     const names = [...used(ACTIONS), ...size.describe(props), ...used(STYLES)];
     const covered = new Set(names.flatMap((preset) => Object.keys(preset.props)));
@@ -48,8 +60,9 @@
     const isBorder = (prop) => border && /^border-(?!radius)/.test(prop);
     const rest = Object.keys(props).filter((prop) => !covered.has(prop) && !isBorder(prop)).length + (css.trim() ? 1 : 0);
     const more = rest ? [`${names.length ? '+' : ''}${rest} ${rest === 1 ? 'change' : 'changes'}`] : [];
-    return [...names.map((preset) => preset.done), ...more];
+    const words = [...names.map((preset) => preset.done), ...more];
+    return words.length && inside ? [...words, REACH[inside]] : words;
   }
 
-  globalThis.TDM = Object.assign(globalThis.TDM || {}, { presets: { ACTIONS, STYLES, active, toggle, describe } });
+  globalThis.TDM = Object.assign(globalThis.TDM || {}, { presets: { ACTIONS, STYLES, active, toggle, merge, describe } });
 })();

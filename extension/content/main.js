@@ -61,7 +61,7 @@
       case 'pick-stop': picker.stop(); break;
       case 'pick-key': picker.key(message.key); break;
       case 'pick-parent': return Promise.resolve(picker.pickParent());
-      case 'flash': picker.flashFirst(message.selector); break;
+      case 'reopen': picker.reopen(message.selector); break;
       case 'pick-frame': picker.pickFrame(message.frameId); break;
       case 'pick-hint': picker.pickHint(); break;
       case 'pick-back': picker.pickBack(); break;

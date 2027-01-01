@@ -5,7 +5,7 @@ import '../../extension/lib/border.js';
 import '../../extension/lib/size.js';
 import '../../extension/lib/presets.js';
 
-const { ACTIONS, STYLES, active, toggle, describe } = globalThis.TDM.presets;
+const { ACTIONS, STYLES, active, toggle, merge, describe } = globalThis.TDM.presets;
 const { size } = globalThis.TDM;
 
 test('a shortcut switches on and off without touching other values', () => {
@@ -37,7 +37,14 @@ test('only the closest style is shown as active', () => {
 test('describes an edit in words', () => {
   assert.deepEqual(describe({ props: toggle({}, ACTIONS.remove), css: '' }), ['removed']);
   assert.deepEqual(describe({ props: { ...STYLES.Card.props, top: '3px' }, css: 'a: b' }), ['Card', '+2 changes']);
-  assert.deepEqual(describe({ props: size.set({ opacity: '0.5', ...STYLES.Card.props }, 'width', '600px'), css: '' }), ['dimmed', '600px wide', 'Card']);
+  assert.deepEqual(describe({ props: size.setMin({ opacity: '0.5', ...STYLES.Card.props }, 'width', '600px'), css: '' }), ['dimmed', 'at least 600px wide', 'Card']);
   assert.deepEqual(describe({ props: size.toggleFull(size.toggleFull({}, 'width'), 'height'), css: '' }), ['full width', 'full height']);
   assert.deepEqual(describe({ props: { top: '3px' }, css: '' }), ['1 change']);
+});
+
+test('moved changes win over what the target already had', () => {
+  const into = { id: 'p', selector: '.p', path: '/x', props: { color: '@text', top: '1px' }, css: 'a: b' };
+  const from = { id: 'c', selector: '.c', path: '', props: { color: '@danger' }, css: 'c: d', inside: 'all' };
+  assert.deepEqual(merge(into, from), { ...into, props: { color: '@danger', top: '1px' }, css: 'a: b\nc: d', inside: 'all' });
+  assert.deepEqual(describe({ props: { display: 'none' }, css: '', inside: 'children' }), ['removed', 'with children']);
 });

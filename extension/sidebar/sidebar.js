@@ -42,11 +42,13 @@ let palettes = {};
 let paletteName = TDM.DEFAULT_PALETTE;
 let edit = null;
 let picked = null; // { single, similar, computed, hint, frameId }
+let carried = null; // edit whose changes move to the next selected element
 let trail = []; // frame ids of the elements picked before
 let picking = false;
 let undoStack = [];
 let redoStack = [];
 
+const hasChanges = (e) => Object.keys(e.props).length > 0 || !!e.css.trim();
 const isSaved = () => site.edits.some((e) => e.id === edit?.id);
 const send = (message, options) => browser.tabs.sendMessage(tab.id, message, options).catch(() => undefined);
 
@@ -65,8 +67,7 @@ async function save(change) {
 function changeEdit(change) {
   return save(() => {
     change(edit);
-    const hasContent = Object.keys(edit.props).length || edit.css.trim();
-    if (!isSaved() && hasContent) site.edits.push(edit);
+    if (!isSaved() && hasChanges(edit)) site.edits.push(edit);
   });
 }
 
@@ -257,9 +258,9 @@ const measured = (axis) => (picked ? `${Math.round(picked.box[axis])}px` : '');
 
 function sizeField(axis) {
   const input = element('input', { type: 'text', id: `size-${axis}`, spellcheck: false, autocomplete: 'off', title: 'px, %, vh, vw, rem or em. Empty = unchanged' });
-  const apply = (value) => changeEdit((e) => { e.props = size.set(e.props, axis, value); }).then(renderProps);
+  const apply = (value) => changeEdit((e) => { e.props = size.setMin(e.props, axis, value); }).then(renderProps);
   const stepBy = (direction) => {
-    const from = size.parse(input.value) || size.parse(edit.props[axis] || '') || measured(axis) || '100px';
+    const from = size.parse(input.value) || size.parse(size.minimum(edit.props, axis)) || measured(axis) || '100px';
     return apply(size.step(from, direction));
   };
   const stepButton = (text, name, direction) => {
@@ -286,21 +287,23 @@ function sizeField(axis) {
 function renderSize() {
   for (const axis of size.AXES) {
     const input = $(`size-${axis}`);
-    input.value = edit.props[axis] || '';
+    input.value = size.minimum(edit.props, axis);
     input.placeholder = measured(axis) || 'unchanged';
     input.classList.remove('invalid');
   }
-  $('fills').replaceChildren(...size.AXES.map((axis) => {
-    const fill = size.FILLS[axis];
-    return tile(fill.id, fill, size.isFull(edit.props, axis), icon(fill.id),
-      (props) => size.toggleFull(props, axis, axis === 'width' || picked?.box.canFillHeight));
-  }));
 }
 
 function renderTiles() {
   const actions = presets.active(edit.props, presets.ACTIONS);
   const styles = presets.active(edit.props, presets.STYLES);
-  $('actions').replaceChildren(...Object.entries(presets.ACTIONS).map(([id, p]) => tile(id, p, actions.includes(id), icon(id))));
+  const fills = size.AXES.map((axis) => {
+    const fill = size.FILLS[axis];
+    return tile(fill.id, fill, size.isFull(edit.props, axis), icon(fill.id),
+      (props) => size.toggleFull(props, axis, axis === 'width' || picked?.box.canFillHeight));
+  });
+  const tiles = Object.entries(presets.ACTIONS).map(([id, p]) => tile(id, p, actions.includes(id), icon(id)));
+  tiles.splice(-2, 0, ...fills);
+  $('actions').replaceChildren(...tiles);
   $('roles').replaceChildren(...Object.entries(presets.STYLES).map(([id, p]) => tile(id, p, styles.includes(id), styleSample(p))));
 }
 
@@ -323,15 +326,19 @@ function renderProps() {
   renderSize();
   renderBadges();
   $('delete').disabled = !isSaved();
+  $('move-up').hidden = !picked || !hasChanges(edit);
   if (focused) document.querySelector(`.prop[data-prop="${focused}"] :is(.choice, select, input)`)?.focus();
 }
 
 async function renderCount() {
   const selector = edit?.selector;
   if (!selector) return;
-  const n = await send({ type: 'count', selector }, { frameId: picked?.frameId ?? 0 });
-  if (edit?.selector !== selector) return;
-  $('count').textContent = n === undefined ? '' : n < 0 ? 'Not a valid selector' : `${n} ${n === 1 ? 'match' : 'matches'} on this page`;
+  const { inside } = edit;
+  const count = (text) => send({ type: 'count', selector: text }, { frameId: picked?.frameId ?? 0 });
+  const [n, within] = await Promise.all([count(selector), inside && count(`:where(${selector})${rules.INSIDE[inside]}`)]);
+  if (edit?.selector !== selector || edit.inside !== inside) return;
+  $('count').textContent = n === undefined ? '' : n < 0 ? 'Not a valid selector'
+    : `${n} ${n === 1 ? 'match' : 'matches'} on this page${within > 0 ? `, plus ${within} inside` : ''}`;
   $('selector').classList.toggle('invalid', n < 0);
 }
 
@@ -347,11 +354,12 @@ function renderEditor() {
   $('editor').hidden = !edit;
   $('home').hidden = !!edit;
   if (!edit) return;
-  $('target').textContent = edit.selector;
+  $('target').textContent = $('target').title = edit.selector;
   $('reach').hidden = !picked;
   renderHint();
   $('use-single').setAttribute('aria-pressed', edit.selector === picked?.single);
   $('use-similar').setAttribute('aria-pressed', edit.selector === picked?.similar);
+  for (const button of $('inside').children) button.setAttribute('aria-pressed', button.dataset.inside === (edit.inside || ''));
   $('selector').value = edit.selector;
   $('path').value = edit.path;
   $('css').value = edit.css;
@@ -377,7 +385,8 @@ function editRow(e) {
     edit = e;
     picked = null;
     renderEditor();
-    send({ type: 'flash', selector: e.selector });
+    trail = [];
+    send({ type: 'reopen', selector: e.selector });
   });
   const remove = element('button', { className: 'delete', title: 'Delete this edit' }, icon('remove'));
   remove.setAttribute('aria-label', `Delete edit: ${summary}`);
@@ -450,6 +459,13 @@ function setPicking(on) {
 }
 
 function onPicked(info, frameId) {
+  if (info.reopened) {
+    // Every frame looks for the edit, the first one that has it answers.
+    if (picked || edit?.selector !== info.reopened) return;
+    picked = { ...info, frameId, computed: border.original(info.computed, edit.props) };
+    renderEditor();
+    return;
+  }
   setPicking(false);
   if (!info.jumped) trail = [];
   picked = { ...info, frameId };
@@ -457,8 +473,20 @@ function onPicked(info, frameId) {
     || site.edits.find((e) => e.selector === info.similar)
     || { id: crypto.randomUUID(), selector: /[.[#]/.test(info.similar) && !info.single.startsWith(info.similar) ? info.similar : info.single, path: '', enabled: true, props: {}, css: '' };
   picked.computed = border.original(picked.computed, edit.props);
+  if (carried && info.jumped) dropCarried();
+  carried = null;
   renderEditor();
   renderSite();
+}
+
+function dropCarried() {
+  const from = carried;
+  const target = edit;
+  edit = presets.merge(target, from);
+  save(() => {
+    site.edits = [...site.edits.filter((e) => e.id !== from.id && e.id !== target.id), edit];
+  });
+  $('status').textContent = 'Changes moved to the element around it.';
 }
 
 browser.runtime.onMessage.addListener((message, sender) => {
@@ -572,11 +600,31 @@ $('redo').addEventListener('click', () => timeTravel(redoStack, undoStack));
 $('selector').addEventListener('change', () => useSelector($('selector').value.trim()));
 $('use-single').addEventListener('click', () => useSelector(picked.single));
 $('use-similar').addEventListener('click', () => useSelector(picked.similar));
-$('use-parent').addEventListener('click', async () => {
+async function selectParent() {
   const { frameId } = picked;
   trail.push(frameId);
   const found = await send({ type: 'pick-parent' }, { frameId });
   if (found === false && frameId) send({ type: 'pick-frame', frameId });
+  else if (!found) {
+    carried = null;
+    $('status').textContent = 'There is no element around this one.';
+  }
+}
+$('use-parent').addEventListener('click', () => {
+  carried = null;
+  selectParent();
+});
+$('move-up').addEventListener('click', () => {
+  carried = edit;
+  selectParent();
+});
+$('inside').addEventListener('click', ({ target }) => {
+  const { inside } = target.dataset;
+  if (inside === undefined) return;
+  changeEdit((e) => {
+    if (inside) e.inside = inside;
+    else delete e.inside;
+  }).then(renderEditor);
 });
 $('use-hint').addEventListener('click', () => {
   const { frameId, hint } = picked;
