@@ -1,4 +1,4 @@
-// Records the demo GIFs: node docs/demo/record.mjs <dark|shortcuts|forms|pictures> <output folder>
+// Records the demo GIFs: node docs/demo/record.mjs <dark|remove|sticky|pictures|forms> <output folder>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Origin } from 'selenium-webdriver';
 import { launch } from '../../test/firefox/helper.js';
@@ -66,7 +66,7 @@ async function type(selector, text) {
 }
 
 async function pick(selector, dx = 0.5, dy = 0.5) {
-  await side('#pick', 300);
+  await side('#pick:not(.accept)', 300);
   await b.page();
   const [x, y] = await run(`const r = document.querySelector(arguments[0]).getBoundingClientRect();
     return [Math.round(r.x + r.width * arguments[1]), Math.round(r.y + r.height * arguments[2])]`, selector, dx, dy);
@@ -99,11 +99,18 @@ const scenes = {
     await side('#palette-box summary', 500);
     for (const id of ['dark', 'warmer', 'deep']) await side(`#palettes [value=${id}] ~ span`, 1200);
   },
-  async shortcuts() {
+  async remove() {
     await show(700);
     await pick('.promo', 0.72);
-    await side('#actions [data-preset=remove]', 1100);
-    await side('#done', 500);
+    await side('#actions [data-preset=remove]', 1300);
+    await side('#done', 600);
+    await pick('.rail a:nth-child(4)', 0.6);
+    await side('#use-single', 700);
+    await side('#actions [data-preset=remove]', 1300);
+    await side('#done', 1800);
+  },
+  async sticky() {
+    await show(700);
     await pick('.topbar', 0.55);
     await side('#actions [data-preset=stick]', 700);
     await side('#done', 400);
@@ -126,9 +133,11 @@ const scenes = {
     await pick('.rail .entries', 0.8, 0.9);
     await side('#use-parent', 900);
     await side('#use-parent', 900);
+    await side('#pick.accept', 700);
     await side('.sides [data-side=right]', 700);
     await side('[data-prop=border-color] .choice', 700);
-    await side('#choices [data-value="@accent"]', 2000);
+    await side('#choices [data-value="@accent"]', 900);
+    await side('#done', 2000);
   },
 };
 

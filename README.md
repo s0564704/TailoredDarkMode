@@ -6,7 +6,11 @@ Firefox extension. Bright pages get an automatic dark base; whatever it misses c
 
 **Click what annoys you and remove it.**
 
-![A promo bar is removed and the top bar stays visible while scrolling](docs/shortcuts.gif)
+![A newsletter bar and a menu entry are picked and removed](docs/remove.gif)
+
+**Keep a bar visible while scrolling.**
+
+![The top bar is made sticky and stays while the page scrolls](docs/sticky.gif)
 
 **Dim all pictures and videos at once.**
 
@@ -45,18 +49,18 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Move changes to parent** takes the changes off the element and puts them on the one around it.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
 - **Border**: the buttons under the border color put a 1px line on all sides or on single ones. A color alone also draws a border if there is none.
+- **Corners**: type a radius (`8`, `50%`) or pick square, slightly rounded, rounded or pill.
 - **Size and position**, **Custom CSS** and **Selector and path** are folded away below.
 - **Custom CSS** takes any declarations and shows them on the page while you type. **Remove** takes them off the page but keeps the text, **Apply** puts them back, **Clear** empties the field. Notes below the field point out mistakes and values that are overwritten. `@text`, `@surface` etc. are palette slots. Dark logo image: use Invert.
 - **Dim pictures and videos** (Alt+Shift+D) darkens all pictures, videos and canvases of a site, also in embedded frames.
   The key works without the sidebar. It can be changed in Firefox under Add-ons → ⚙ → Manage Extension Shortcuts.
-- **Corners**: type a radius (`8`, `50%`) or pick square, slightly rounded, rounded or pill.
 - **Undo, Redo and the clock button** work on all changes of a site. The clock lists the last 50 steps; click one to go there.
   The list stays until Firefox closes. Switching the palette is not part of it.
+- **Cancel** closes the editor and discards everything changed since the element was picked or opened. Undo brings it back.
 - **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
 - **Export / Import** saves the edits of a site as JSON.
 
 ## Colors
-- **Cancel** closes the editor and discards everything changed since the element was picked or opened. Undo brings it back.
 
 All palettes are the dark styles of [onedark.nvim](https://github.com/navarasu/onedark.nvim) by navarasu, used under the
 MIT license (`extension/lib/onedark-LICENSE.txt`). The default is its "deep" style.
@@ -79,7 +83,7 @@ change the hex values and the name, and import it again.
 - `extension/lib/history.js`: steps for undo and redo
 - `extension/lib/rules.js`: base CSS, site presets, edits to CSS
 - `extension/content/engine.js`: rewrites the page's stylesheets
-- `docs/demo`: records the GIFs above from a made-up page (needs `ffmpeg` and `uv`), for `dark`, `shortcuts`, `pictures` and `forms`:
+- `docs/demo`: records the GIFs above from a made-up page (needs `ffmpeg` and `uv`), for `dark`, `remove`, `sticky`, `pictures` and `forms`:
   `node docs/demo/record.mjs dark /tmp/dark && uv run --with pillow docs/demo/render.py /tmp/dark docs/dark.gif`
 
 ## License
