@@ -79,22 +79,83 @@ function propRow(prop, label, inputs) {
   return row;
 }
 
+const RAINBOW = 'conic-gradient(#e86671, #e5c07b, #98c379, #56b6c2, #61afef, #c678dd, #e86671)';
+
+function colorDot(color) {
+  const dot = element('span', { className: 'dot' });
+  if (color) dot.style.setProperty('--dot', color.includes('gradient(') ? color : `linear-gradient(${color}, ${color})`);
+  return dot;
+}
+
+// Firefox shows no icons inside native <option>s, hence an own listbox.
+function colorDropdown(label, choices, selected, onChoose) {
+  const current = choices.find((c) => c.value === selected) || choices[0];
+  const button = element('button', { className: 'choice' }, colorDot(current.color), element('span', { textContent: current.text }));
+  button.dataset.value = current.value;
+  button.setAttribute('aria-label', `${label}: ${current.text}`);
+  button.setAttribute('aria-haspopup', 'listbox');
+  button.addEventListener('click', () => openChoices(button, label, choices, selected, onChoose));
+  button.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    button.click();
+  });
+  return button;
+}
+
+function openChoices(button, label, choices, selected, onChoose) {
+  const list = $('choices');
+  list.setAttribute('aria-label', label);
+  list.replaceChildren(...choices.map(({ value, text, color }) => {
+    const option = element('button', {}, colorDot(color), element('span', { textContent: text }));
+    option.dataset.value = value;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', value === selected);
+    option.addEventListener('click', () => {
+      list.hidePopover();
+      button.focus();
+      if (value !== selected) onChoose(value);
+    });
+    return option;
+  }));
+  list.showPopover({ source: button });
+  const box = button.getBoundingClientRect();
+  const below = innerHeight - box.bottom - 8;
+  const above = box.top - 8;
+  const openUp = below < Math.min(list.scrollHeight, 240) && above > below;
+  list.style.left = `${box.left}px`;
+  list.style.width = `${box.width}px`;
+  list.style.maxHeight = `${openUp ? above : below}px`;
+  list.style.top = openUp ? 'auto' : `${box.bottom + 2}px`;
+  list.style.bottom = openUp ? `${innerHeight - box.top + 2}px` : 'auto';
+  (list.querySelector('[aria-selected="true"]') || list.firstElementChild).focus();
+}
+
+function onChoicesKey(e) {
+  const items = [...$('choices').children];
+  const at = items.indexOf(document.activeElement);
+  const target = {
+    ArrowDown: items[at + 1], ArrowUp: items[at - 1], Home: items[0], End: items.at(-1),
+  }[e.key] || (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
+    && [...items.slice(at + 1), ...items.slice(0, at + 1)].find((i) => i.textContent.startsWith(e.key.toLowerCase())));
+  if (e.key === 'Tab') $('choices').hidePopover();
+  if (!target && !/^(?:Arrow|Home|End)/.test(e.key)) return;
+  e.preventDefault();
+  target?.focus();
+}
+
 function colorRow([prop, label]) {
   const value = edit.props[prop] || '';
   const isCustom = value && !value.startsWith('@') && value !== 'transparent';
-  const select = element('select', {}, ...options([
-    ['', 'unchanged'],
-    ...Object.keys(PALETTES[paletteName]).map((name) => [`@${name}`, name]),
-    ['transparent', 'transparent'],
-    ['custom', 'custom…'],
-  ], isCustom ? 'custom' : value));
-  select.setAttribute('aria-label', label);
-  const dot = element('span', { className: 'dot' });
-  dot.style.background = value.startsWith('@') ? PALETTES[paletteName][value.slice(1)] : value || picked?.computed[prop] || 'transparent';
-  select.addEventListener('change', () => {
-    setProp(prop, select.value === 'custom' ? '#61afef' : select.value).then(renderProps);
+  const select = colorDropdown(label, [
+    { value: '', text: 'unchanged', color: picked?.computed[prop] },
+    ...Object.entries(PALETTES[paletteName]).map(([name, color]) => ({ value: `@${name}`, text: name, color })),
+    { value: 'transparent', text: 'transparent' },
+    { value: 'custom', text: 'custom…', color: isCustom ? value : RAINBOW },
+  ], isCustom ? 'custom' : value, (choice) => {
+    setProp(prop, choice === 'custom' ? '#61afef' : choice).then(renderProps);
   });
-  if (!isCustom) return propRow(prop, label, [dot, select]);
+  if (!isCustom) return propRow(prop, label, [select]);
 
   const text = element('input', { type: 'text', value });
   text.setAttribute('aria-label', `${label} custom color`);
@@ -130,10 +191,11 @@ function layoutRow([prop, choices]) {
 }
 
 function renderProps() {
+  if (!edit) return;
   const focused = document.activeElement?.closest('.prop')?.dataset.prop;
   $('colors').replaceChildren(...Object.entries(COLOR_PROPS).map(colorRow));
   $('layout').replaceChildren(...Object.entries(LAYOUT_PROPS).map(layoutRow));
-  if (focused) document.querySelector(`.prop[data-prop="${focused}"] :is(select, input)`)?.focus();
+  if (focused) document.querySelector(`.prop[data-prop="${focused}"] :is(.choice, select, input)`)?.focus();
 }
 
 async function renderCount() {
@@ -256,6 +318,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') setPicking(false);
   else send({ type: 'pick-key', key: e.key });
 });
+$('choices').addEventListener('keydown', onChoicesKey);
+window.addEventListener('resize', () => $('choices').hidePopover());
 $('undo').addEventListener('click', async () => {
   site = history.pop();
   await store.saveSite(place.host, site);
@@ -274,6 +338,22 @@ $('roles').append(...Object.entries(ROLES).map(([name, props]) => {
   button.addEventListener('click', () => changeEdit((e) => Object.assign(e.props, props)).then(renderProps));
   return button;
 }));
+
+// Every change is already stored when its field loses focus, so only invalid input can hold this up.
+$('done').addEventListener('click', () => {
+  const invalid = $('editor').querySelector('.invalid');
+  if (invalid) {
+    $('status').textContent = 'One value is not valid and was not saved.';
+    invalid.focus();
+    return;
+  }
+  $('status').textContent = '';
+  edit = null;
+  picked = null;
+  renderEditor();
+  renderSite();
+  $('pick').focus();
+});
 
 $('export').addEventListener('click', () => {
   const data = JSON.stringify({ host: place.host, mode: site.mode, edits: site.edits }, null, 2);

@@ -70,7 +70,12 @@ test('a picked color applies to all similar elements and beats inline !important
   await pick(x - 8, y - 2);
   assert.equal(await value('selector'), 'div[class*="-DivCard"]');
   await b.until(() => run("return document.getElementById('count').textContent"), '2 matches');
-  await setSelect('color', '@success');
+  await run("document.querySelector('[data-prop=color] .choice').click()");
+  const dot = (value) => run(`return getComputedStyle(document.querySelector('#choices [data-value="' + arguments[0] + '"] .dot')).backgroundImage`, value);
+  assert.match(await dot('@success'), /rgb\(152, 195, 121\)/);
+  await shot('choices');
+  await b.driver.actions().sendKeys('s', 's', 's', Key.ENTER).perform();
+  await b.until(() => run("return document.querySelector('[data-prop=color] .choice').dataset.value"), '@success');
   await b.page();
   await b.until(() => b.css('#first', 'color'), 'rgb(152, 195, 121)');
   await b.until(() => b.css('#second', 'color'), 'rgb(152, 195, 121)');
@@ -89,6 +94,27 @@ test('layout values, roles and free CSS apply', async () => {
     await b.until(() => b.css('#second', p), v);
   }
   await shot('page');
+});
+
+test('"Save and close" keeps the value still being typed, but not an invalid one', async () => {
+  await b.editor();
+  await run("document.getElementById('layout-box').open = true");
+  const zIndex = () => b.driver.findElement({ css: '[data-prop="z-index"] input' });
+  const done = () => b.driver.findElement({ id: 'done' });
+  const closed = () => run("return document.getElementById('editor').hidden");
+  await zIndex().clear();
+  await zIndex().sendKeys('abc');
+  await done().click();
+  assert.equal(await closed(), false);
+  await zIndex().clear();
+  await zIndex().sendKeys('9');
+  await shot('done');
+  await done().click();
+  await b.until(closed, true);
+  await b.page();
+  await b.until(() => b.css('#second', 'z-index'), '9');
+  await b.editor();
+  await run("document.querySelector('#edits .open').click()");
 });
 
 test('edits survive a reload, work with the base off and follow the palette', async () => {

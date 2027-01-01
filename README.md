@@ -20,13 +20,19 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
 - **More CSS** takes any declarations. `@text`, `@surface` etc. are palette slots. Dark logo image: `filter: invert(1) hue-rotate(180deg)`.
+- **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
 - **Export / Import** saves the edits of a site as JSON.
+
+## Colors
+
+All palettes are the dark styles of [onedark.nvim](https://github.com/navarasu/onedark.nvim) by navarasu, used under the
+MIT license (`extension/lib/onedark-LICENSE.txt`). The default is its "dark" style.
 
 ## Develop
 
 - `npm run test:unit`, `npm run test:firefox` (headless Firefox, own temporary profile), `npm run lint`
 - `npm start` opens a test Firefox with the extension
-- `extension/lib/palettes.js`: palettes ([onedark.nvim](https://github.com/navarasu/onedark.nvim), MIT) and roles
+- `extension/lib/palettes.js`: palettes and roles
 - `extension/lib/color.js`: which color becomes which slot
 - `extension/lib/rules.js`: base CSS, site presets, edits to CSS
 - `extension/content/engine.js`: rewrites the page's stylesheets

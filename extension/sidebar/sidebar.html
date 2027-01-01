@@ -16,6 +16,7 @@
     </div>
     <label class="field"><span>Palette</span><select id="palette"></select></label>
     <div id="swatches" aria-hidden="true"></div>
+    <p class="credit">Colors from <a href="https://github.com/navarasu/onedark.nvim" target="_blank" rel="noopener noreferrer">onedark.nvim</a> by navarasu (MIT)</p>
     <div class="row">
       <button id="pick" class="primary" title="Alt+Shift+P">Pick element</button>
       <button id="undo" disabled>Undo</button>
@@ -39,6 +40,7 @@
     <section><h2>Colors</h2><div id="colors"></div></section>
     <section><details id="layout-box"><summary>Size and position</summary><div id="layout"></div></details></section>
     <section><label class="stack"><span>More CSS</span><textarea id="css" rows="3" spellcheck="false" placeholder="filter: invert(1); color: @muted;"></textarea></label></section>
+    <div id="done-bar"><button id="done" class="primary">Save and close</button></div>
   </main>
 
   <section>
@@ -50,6 +52,8 @@
       <input id="import-file" type="file" accept=".json,application/json" hidden>
     </div>
   </section>
+
+  <div id="choices" popover role="listbox"></div>
 
   <script src="../lib/palettes.js"></script>
   <script src="../lib/rules.js"></script>
