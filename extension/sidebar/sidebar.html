@@ -8,70 +8,104 @@
 </head>
 <body>
   <header>
-    <h1 id="host">–</h1>
+    <div class="bar">
+      <h1 id="host">–</h1>
+      <button id="undo" class="icon-button" data-icon="undo" title="Undo" aria-label="Undo" disabled></button>
+      <button id="redo" class="icon-button" data-icon="redo" title="Redo" aria-label="Redo" disabled></button>
+    </div>
     <div class="segmented" role="radiogroup" aria-label="Dark mode on this site">
-      <label><input type="radio" name="mode" value="auto"><span title="Dark when the page is bright">Auto</span></label>
-      <label><input type="radio" name="mode" value="on"><span>On</span></label>
-      <label><input type="radio" name="mode" value="off"><span>Off</span></label>
+      <label title="Dark when the page is bright"><input type="radio" name="mode" value="auto"><span>Auto</span></label>
+      <label title="Always dark on this site"><input type="radio" name="mode" value="on"><span>On</span></label>
+      <label title="Only your own edits"><input type="radio" name="mode" value="off"><span>Off</span></label>
     </div>
-    <label class="field"><span>Palette</span><select id="palette"></select></label>
-    <div id="swatches" aria-hidden="true"></div>
-    <p class="credit" id="credit-onedark">Colors from <a href="https://github.com/navarasu/onedark.nvim" target="_blank" rel="noopener noreferrer">onedark.nvim</a> by navarasu (MIT)</p>
-    <p class="credit" id="credit-imported"></p>
-    <div class="row">
-      <button id="palette-import" title="Palette exported here, or a Base16 file">Import palette</button>
-      <button id="palette-export">Export</button>
-      <button id="palette-delete">Delete</button>
-      <input id="palette-file" type="file" accept=".json,.yaml,.yml" multiple hidden>
-    </div>
-    <form id="palette-link" class="row">
-      <input id="palette-url" type="text" aria-label="GitHub link to a palette file" placeholder="GitHub link to a palette file" spellcheck="false" autocomplete="off">
-      <button id="palette-load">Load</button>
-    </form>
-    <div class="row">
-      <button id="pick" class="primary" title="Alt+Shift+P">Pick element</button>
-      <button id="undo" disabled>Undo</button>
-    </div>
+    <button id="pick" class="primary" data-icon="pick"><span id="pick-label">Pick element</span><kbd>Alt+Shift+P</kbd></button>
     <p id="status" role="status"></p>
   </header>
 
   <main id="editor" hidden>
-    <section>
-      <label class="stack"><span>Selector</span><textarea id="selector" rows="2" spellcheck="false"></textarea></label>
-      <div class="row">
-        <button id="use-single">Only this</button>
-        <button id="use-similar">All similar</button>
-        <button id="use-parent" title="Select the element around this one">Parent</button>
-        <span id="count"></span>
+    <section class="target">
+      <code id="target"></code>
+      <p id="count"></p>
+      <div id="reach" class="row">
+        <div class="segmented">
+          <button id="use-single">Only this</button>
+          <button id="use-similar">All similar</button>
+        </div>
+        <button id="use-parent" data-icon="parent" title="Select the element around this one">Parent</button>
       </div>
-      <label class="stack"><span>Path (empty = whole site, * = anything)</span>
-        <span class="row"><input id="path" type="text" placeholder="whole site" spellcheck="false"><button id="this-path">This path</button></span>
-      </label>
     </section>
-    <section><h2>Style as</h2><div id="roles" class="chips"></div></section>
-    <section><h2>Colors</h2><div id="colors"></div></section>
-    <section><details id="layout-box"><summary>Size and position</summary><div id="layout"></div></details></section>
-    <section><label class="stack"><span>More CSS</span><textarea id="css" rows="3" spellcheck="false" placeholder="filter: invert(1); color: @muted;"></textarea></label></section>
-    <div id="done-bar"><button id="done" class="primary">Save and close</button></div>
+
+    <section><h2>Actions</h2><div id="actions" class="tiles"></div></section>
+    <section><h2>Style as</h2><div id="roles" class="tiles"></div></section>
+    <section>
+      <h2>Colors</h2>
+      <div id="colors"></div>
+      <details id="more-colors"><summary>Outline and icons <b class="badge"></b></summary><div id="colors-more"></div></details>
+    </section>
+
+    <section class="advanced">
+      <details id="layout-box"><summary>Size and position <b class="badge"></b></summary><div id="layout"></div></details>
+      <details id="css-box"><summary>Custom CSS <b class="badge"></b></summary>
+        <textarea id="css" rows="3" spellcheck="false" aria-label="Custom CSS" placeholder="letter-spacing: 1px; color: @muted;"></textarea>
+      </details>
+      <details id="scope-box"><summary>Selector and path <b class="badge"></b></summary>
+        <label class="stack"><span>Selector</span><textarea id="selector" rows="2" spellcheck="false"></textarea></label>
+        <label class="stack" for="path"><span>Only on this path (* = anything)</span></label>
+        <div class="row"><input id="path" type="text" placeholder="whole site" spellcheck="false"><button id="this-path">This path</button></div>
+      </details>
+    </section>
+
+    <footer>
+      <button id="delete" class="icon-button" data-icon="remove" title="Delete this edit" aria-label="Delete this edit"></button>
+      <button id="done" class="primary">Save and close</button>
+    </footer>
   </main>
 
-  <section>
-    <h2>Edits on this site</h2>
-    <ul id="edits"></ul>
-    <div class="row">
-      <button id="export">Export</button>
-      <button id="import">Import</button>
-      <input id="import-file" type="file" accept=".json,application/json" hidden>
-    </div>
-  </section>
+  <div id="home">
+    <section>
+      <h2>Edits on this site</h2>
+      <ul id="edits"></ul>
+      <p id="empty">Nothing changed by hand yet. Pick an element to remove it, make it sticky or recolor it.</p>
+    </section>
+
+    <section class="advanced">
+      <details id="palette-box">
+        <summary>Palette <span id="palette-name"></span><span id="swatches" aria-hidden="true"></span></summary>
+        <div id="palettes" role="radiogroup" aria-label="Color palette"></div>
+        <p class="credit" id="credit-onedark">Colors from <a href="https://github.com/navarasu/onedark.nvim" target="_blank" rel="noopener noreferrer">onedark.nvim</a> by navarasu (MIT)</p>
+        <p class="credit" id="credit-imported"></p>
+        <div class="row">
+          <button id="palette-import" title="Palette exported here, or a Base16 file">Import file</button>
+          <button id="palette-export">Export</button>
+          <button id="palette-delete">Delete</button>
+          <input id="palette-file" type="file" accept=".json,.yaml,.yml" multiple hidden>
+        </div>
+        <form id="palette-link" class="row">
+          <input id="palette-url" type="text" aria-label="GitHub link to a palette file" placeholder="GitHub link to a palette file" spellcheck="false" autocomplete="off">
+          <button id="palette-load">Load</button>
+        </form>
+      </details>
+      <details>
+        <summary>Backup</summary>
+        <p class="credit">All edits of this site as one file.</p>
+        <div class="row">
+          <button id="export">Export edits</button>
+          <button id="import">Import edits</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+        </div>
+      </details>
+    </section>
+  </div>
 
   <div id="choices" popover role="listbox"></div>
 
   <script src="../lib/palettes.js"></script>
+  <script src="../lib/presets.js"></script>
   <script src="../lib/color.js"></script>
   <script src="../lib/palette-file.js"></script>
   <script src="../lib/rules.js"></script>
   <script src="../lib/store.js"></script>
+  <script src="icons.js"></script>
   <script src="sidebar.js"></script>
 </body>
 </html>

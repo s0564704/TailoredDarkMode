@@ -19,8 +19,10 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Pick element** (Alt+Shift+P): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
 - **Parent** selects the element around the picked one. Use it when something is hidden but its box stays, for example around embedded frames.
+- **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, To front, Full width, No backdrop, Invert. Click again to undo one.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
-- **More CSS** takes any declarations. `@text`, `@surface` etc. are palette slots. Dark logo image: `filter: invert(1) hue-rotate(180deg)`.
+- **Size and position**, **Custom CSS** and **Selector and path** are folded away below.
+- **Custom CSS** takes any declarations. `@text`, `@surface` etc. are palette slots. Dark logo image: use Invert.
 - **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
 - **Export / Import** saves the edits of a site as JSON.
 
@@ -29,7 +31,7 @@ Turn off other dark mode extensions and userscripts on the same pages.
 All palettes are the dark styles of [onedark.nvim](https://github.com/navarasu/onedark.nvim) by navarasu, used under the
 MIT license (`extension/lib/onedark-LICENSE.txt`). The default is its "dark" style.
 
-**Import palette** reads palettes exported here and [Base16 scheme files](https://github.com/tinted-theming/schemes/tree/spec-0.11/base16)
+**Palette → Import file** reads palettes exported here and [Base16 scheme files](https://github.com/tinted-theming/schemes/tree/spec-0.11/base16)
 (`.yaml`, dark ones only), several at once. A link to such a file on GitHub works too. It is loaded once, so later
 changes there need a new import. Palettes are stored in the Firefox profile. To make your own palette, export one,
 change the hex values and the name, and import it again.
@@ -40,6 +42,7 @@ change the hex values and the name, and import it again.
 - `npm start` opens a test Firefox with the extension
 - `extension/lib/palettes.js`: palettes and roles
 - `extension/lib/palette-file.js`: palette import and export
+- `extension/lib/presets.js`: the action and style shortcuts
 - `extension/lib/color.js`: which color becomes which slot
 - `extension/lib/rules.js`: base CSS, site presets, edits to CSS
 - `extension/content/engine.js`: rewrites the page's stylesheets

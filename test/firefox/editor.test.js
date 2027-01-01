@@ -52,7 +52,7 @@ async function pick(x, y, keys = []) {
   await shot('picking');
   await b.driver.actions().click().perform();
   await b.editor();
-  await b.until(() => run("return document.getElementById('pick').textContent"), 'Pick element');
+  await b.until(() => run("return document.getElementById('pick-label').textContent"), 'Pick element');
 }
 
 async function setSelect(prop, v) {
@@ -76,7 +76,7 @@ test('a picked color applies to all similar elements and beats inline !important
   const [x, y] = await center('#first');
   await pick(x - 8, y - 2);
   assert.equal(await value('selector'), 'div[class*="-DivCard"]');
-  await b.until(() => run("return document.getElementById('count').textContent"), '2 matches');
+  await b.until(() => run("return document.getElementById('count').textContent"), '2 matches on this page');
   await run("document.querySelector('[data-prop=color] .choice').click()");
   const dot = (value) => run(`return getComputedStyle(document.querySelector('#choices [data-value="' + arguments[0] + '"] .dot')).backgroundImage`, value);
   assert.match(await dot('@success'), /rgb\(152, 195, 121\)/);
@@ -90,7 +90,7 @@ test('a picked color applies to all similar elements and beats inline !important
 
 test('layout values, roles and free CSS apply', async () => {
   await b.editor();
-  await run("[...document.querySelectorAll('#roles button')].find((x) => x.textContent === 'Card').click()");
+  await run("document.querySelector('#roles [data-preset=Card]').click()");
   await setSelect('position', 'sticky');
   await run(`for (const [p, v] of [['top', '5'], ['z-index', '7']]) {
     const i = document.querySelector('[data-prop="' + p + '"] input'); i.value = v; i.dispatchEvent(new Event('change')); }
@@ -131,7 +131,7 @@ test('edits survive a reload, work with the base off and follow the palette', as
   await b.until(() => b.css('body', 'background-color'), 'rgb(255, 255, 255)');
   await b.until(() => b.css('#second', 'background-color'), DARK.surface);
   await b.editor();
-  await run("const p = document.getElementById('palette'); p.value = 'deep'; p.dispatchEvent(new Event('change'))");
+  await run("document.querySelector('#palettes [value=deep]').click()");
   await b.page();
   await b.until(() => b.css('#second', 'background-color'), 'rgb(33, 40, 59)');
   await b.setMode('auto');
@@ -145,6 +145,7 @@ test('an imported palette is applied, survives a reload and can be deleted', asy
   writeFileSync(join(dir, 'ocean.yaml'), `name: "Ocean"\nauthor: "Jane"\npalette:\n${hex.map((h, i) => `  base0${i.toString(16).toUpperCase()}: "#${h}"`).join('\n')}`);
   writeFileSync(join(dir, 'broken.json'), '{"colors":{"bg":"#000"}}');
   await b.editor();
+  await run("document.getElementById('done').click(); document.getElementById('palette-box').open = true");
   await b.driver.findElement({ id: 'palette-file' }).sendKeys(`${join(dir, 'ocean.yaml')}\n${join(dir, 'broken.json')}`);
   await b.until(status, /^Imported Ocean\. broken\.json: missing or invalid colors: sunken/);
   await shot('palette');
@@ -158,6 +159,7 @@ test('an imported palette is applied, survives a reload and can be deleted', asy
   await run("document.getElementById('palette-delete').click()");
   await b.driver.switchTo().alert().accept();
   await b.until(status, 'Deleted Ocean.');
+  await run("document.querySelector('#edits .open').click()");
   await b.page();
   await b.until(() => b.css('body', 'background-color'), DARK.bg);
   rmSync(dir, { recursive: true });
@@ -195,7 +197,10 @@ test('picks inside shadow DOM and iframes, and arrow up selects the parent', asy
 
 test('hiding works for hover classes, icons, embedded frames and elements without a stable name', async () => {
   await b.open('/hide');
-  const hide = () => setSelect('display', 'none');
+  const hide = async () => {
+    await run("document.querySelector('#actions [data-preset=remove]').click()");
+    await b.until(() => run("return document.querySelector('#actions [data-preset=remove]').ariaPressed"), 'true');
+  };
   const display = (selector) => () => b.css(selector, 'display');
 
   await pick(...await center('#tile'));
@@ -203,6 +208,12 @@ test('hiding works for hover classes, icons, embedded frames and elements withou
   await hide();
   await b.page();
   await b.until(display('#tile'), 'none');
+
+  await b.editor();
+  await run("document.querySelector('#actions [data-preset=remove]').click()");
+  await b.until(() => run("return document.querySelector('#actions [data-preset=remove]').ariaPressed"), 'false');
+  await b.page();
+  await b.until(display('#tile'), 'block');
 
   await pick(...await center('.logo'));
   assert.equal(await value('selector'), 'svg.logo');
@@ -225,4 +236,29 @@ test('hiding works for hover classes, icons, embedded frames and elements withou
   await hide();
   await b.page();
   await b.until(display('.advert'), 'none');
+});
+
+test('redo brings back what was undone, until something new is changed', async () => {
+  await b.open('/other');
+  await pick(...await center('div'));
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const pressed = (id) => () => run("return document.querySelector(`#actions [data-preset=${arguments[0]}]`).ariaPressed", id);
+  const disabled = (id) => () => run('return document.getElementById(arguments[0]).disabled', id);
+  const act = async (id, button = `#actions [data-preset=${id}]`, state = 'true') => {
+    await click(button);
+    await b.until(pressed(id), state);
+  };
+  await act('dim');
+  await act('wide');
+  await act('wide', '#undo', 'false');
+  await act('dim', '#undo', 'false');
+  await act('dim', '#redo');
+  await act('wide', '#redo');
+  await b.until(disabled('redo'), true);
+  await b.page();
+  await b.until(() => b.css('div', 'opacity'), '0.5');
+  await b.editor();
+  await act('wide', '#undo', 'false');
+  await act('invert');
+  await b.until(disabled('redo'), true);
 });

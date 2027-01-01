@@ -1,0 +1,29 @@
+const ICONS = {
+  pick: 'M4 4l7 17 2.5-7.5L21 11z',
+  undo: 'M9 14L4 9l5-5M4 9h10a5.5 5.5 0 0 1 0 11h-3',
+  redo: 'M15 14l5-5-5-5M20 9H10a5.5 5.5 0 0 0 0 11h3',
+  parent: 'M4 4h16v16H4zM9 9h6v6H9z',
+  remove: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+  hide: 'M3 3l18 18M10 5.2A10 10 0 0 1 22 12a17 17 0 0 1-3 3.8M6.5 6.7A16 16 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.5-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2',
+  dim: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1 1M17.4 17.4l1 1M5.6 18.4l1-1M17.4 6.6l1-1',
+  stick: 'M4 4h16M12 20V8M7 13l5-5 5 5',
+  unstick: 'M4 4h16M12 8v12M7 15l5 5 5-5',
+  front: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
+  wide: 'M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3',
+  clear: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 15l6-6',
+  invert: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 8h7M12 12h9M12 16h7',
+};
+
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon));

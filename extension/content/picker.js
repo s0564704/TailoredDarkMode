@@ -150,6 +150,16 @@
     flash(el);
   }
 
+  function flashFirst(text) {
+    for (const root of selector.deepRoots(document)) {
+      const el = root.querySelector(text);
+      if (!el) continue;
+      el.scrollIntoView({ block: 'nearest' });
+      flash(el);
+      return;
+    }
+  }
+
   // false = this frame ends here, the parent has to be looked up in the frame around it
   function pickParent() {
     const parent = lastPicked && parentOf(lastPicked);
@@ -200,5 +210,5 @@
     }
   }
 
-  TDM.picker = { start, stop, key, count, pickParent, pickFrame };
+  TDM.picker = { start, stop, key, count, pickParent, pickFrame, flashFirst };
 })();

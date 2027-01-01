@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../../extension/lib/palettes.js';
+import '../../extension/lib/presets.js';
+
+const { ACTIONS, STYLES, active, toggle, describe } = globalThis.TDM.presets;
+
+test('a shortcut switches on and off without touching other values', () => {
+  const on = toggle({ color: '@text' }, ACTIONS.remove);
+  assert.deepEqual(on, { color: '@text', display: 'none' });
+  assert.deepEqual(toggle(on, ACTIONS.remove), { color: '@text' });
+});
+
+test('stick and unstick replace each other completely', () => {
+  const stuck = toggle({}, ACTIONS.stick);
+  const unstuck = toggle(stuck, ACTIONS.unstick);
+  assert.deepEqual(unstuck, { position: 'static' });
+  assert.deepEqual(active(toggle(unstuck, ACTIONS.stick), ACTIONS), ['stick']);
+});
+
+test('"to front" positions an element only when needed and cleans up', () => {
+  const lifted = toggle({}, ACTIONS.front, { position: 'static' });
+  assert.deepEqual(lifted, { 'z-index': '9999', position: 'relative' });
+  assert.deepEqual(toggle(lifted, ACTIONS.front), {});
+  assert.deepEqual(toggle({}, ACTIONS.front, { position: 'fixed' }), { 'z-index': '9999' });
+  assert.equal(toggle(toggle({}, ACTIONS.stick), ACTIONS.front, { position: 'static' }).position, 'sticky');
+});
+
+test('only the closest style is shown as active', () => {
+  assert.deepEqual(active(toggle({}, STYLES.Card), STYLES), ['Card']);
+  assert.deepEqual(active(toggle({}, STYLES['Border only']), STYLES), ['Border only']);
+});
+
+test('describes an edit in words', () => {
+  assert.deepEqual(describe({ props: toggle({}, ACTIONS.remove), css: '' }), ['removed']);
+  assert.deepEqual(describe({ props: { ...STYLES.Card.props, top: '3px' }, css: 'a: b' }), ['Card', '+2 changes']);
+  assert.deepEqual(describe({ props: { top: '3px' }, css: '' }), ['1 change']);
+});

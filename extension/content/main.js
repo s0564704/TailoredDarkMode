@@ -61,6 +61,7 @@
       case 'pick-stop': picker.stop(); break;
       case 'pick-key': picker.key(message.key); break;
       case 'pick-parent': return Promise.resolve(picker.pickParent());
+      case 'flash': picker.flashFirst(message.selector); break;
       case 'pick-frame': picker.pickFrame(message.frameId); break;
       case 'count': return Promise.resolve(picker.count(message.selector));
     }

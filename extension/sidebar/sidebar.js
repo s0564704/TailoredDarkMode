@@ -1,10 +1,8 @@
-const { ROLES, rules, store, paletteFile } = TDM;
+const { presets, rules, store, paletteFile } = TDM;
 const $ = (id) => document.getElementById(id);
 
-const COLOR_PROPS = {
-  color: 'Text', 'background-color': 'Background', 'border-color': 'Border', 'outline-color': 'Outline',
-  fill: 'Icon fill', stroke: 'Icon stroke',
-};
+const MAIN_COLORS = { 'background-color': 'Background', color: 'Text', 'border-color': 'Border' };
+const MORE_COLORS = { 'outline-color': 'Outline', fill: 'Icon fill', stroke: 'Icon stroke' };
 const LENGTHS = [
   'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'padding', 'margin',
   'font-size', 'border-width', 'border-radius', 'top', 'right', 'bottom', 'left',
@@ -34,14 +32,20 @@ let paletteName = TDM.DEFAULT_PALETTE;
 let edit = null;
 let picked = null; // { single, similar, computed, frameId }
 let picking = false;
-let history = [];
+let undoStack = [];
+let redoStack = [];
 
 const isSaved = () => site.edits.some((e) => e.id === edit?.id);
 const send = (message, options) => browser.tabs.sendMessage(tab.id, message, options).catch(() => undefined);
 
 async function save(change) {
-  history.push(structuredClone(site));
+  const before = structuredClone(site);
   change();
+  // Changes to an element without any values yet are not part of the site, so there is nothing to undo.
+  if (JSON.stringify(before) !== JSON.stringify(site)) {
+    undoStack.push(before);
+    redoStack = [];
+  }
   await store.saveSite(place.host, site);
   renderSite();
 }
@@ -191,11 +195,54 @@ function layoutRow([prop, choices]) {
   return propRow(prop, prop, [input]);
 }
 
+const slotColor = (value) => palettes[paletteName].colors[value?.slice(1)] || '';
+
+function tile(id, preset, pressed, picture) {
+  const button = element('button', { title: preset.hint || '' }, picture, element('span', { textContent: preset.label }));
+  button.dataset.preset = id;
+  button.setAttribute('aria-pressed', pressed);
+  button.addEventListener('click', async () => {
+    const group = button.parentElement.id;
+    await changeEdit((e) => { e.props = presets.toggle(e.props, preset, picked?.computed); });
+    renderProps();
+    $(group).querySelector(`[data-preset="${id}"]`)?.focus();
+  });
+  return button;
+}
+
+function styleSample({ props }) {
+  const sample = element('span', { className: 'sample', textContent: 'Aa' });
+  sample.style.backgroundColor = slotColor(props['background-color']);
+  sample.style.color = slotColor(props.color);
+  sample.style.borderColor = slotColor(props['border-color']) || 'transparent';
+  return sample;
+}
+
+function renderTiles() {
+  const actions = presets.active(edit.props, presets.ACTIONS);
+  const styles = presets.active(edit.props, presets.STYLES);
+  $('actions').replaceChildren(...Object.entries(presets.ACTIONS).map(([id, p]) => tile(id, p, actions.includes(id), icon(id))));
+  $('roles').replaceChildren(...Object.entries(presets.STYLES).map(([id, p]) => tile(id, p, styles.includes(id), styleSample(p))));
+}
+
+function renderBadges() {
+  const badge = (id, text) => { $(id).querySelector('.badge').textContent = text || ''; };
+  const count = (group) => Object.keys(edit.props).filter((prop) => prop in group).length;
+  badge('more-colors', count(MORE_COLORS));
+  badge('layout-box', count(LAYOUT_PROPS));
+  badge('css-box', edit.css.trim() && 'set');
+  badge('scope-box', edit.path && 'one path');
+}
+
 function renderProps() {
   if (!edit) return;
   const focused = document.activeElement?.closest('.prop')?.dataset.prop;
-  $('colors').replaceChildren(...Object.entries(COLOR_PROPS).map(colorRow));
+  $('colors').replaceChildren(...Object.entries(MAIN_COLORS).map(colorRow));
+  $('colors-more').replaceChildren(...Object.entries(MORE_COLORS).map(colorRow));
   $('layout').replaceChildren(...Object.entries(LAYOUT_PROPS).map(layoutRow));
+  renderTiles();
+  renderBadges();
+  $('delete').disabled = !isSaved();
   if (focused) document.querySelector(`.prop[data-prop="${focused}"] :is(.choice, select, input)`)?.focus();
 }
 
@@ -204,61 +251,86 @@ async function renderCount() {
   if (!selector) return;
   const n = await send({ type: 'count', selector }, { frameId: picked?.frameId ?? 0 });
   if (edit?.selector !== selector) return;
-  $('count').textContent = n === undefined ? '' : n < 0 ? 'not a valid selector' : `${n} ${n === 1 ? 'match' : 'matches'}`;
+  $('count').textContent = n === undefined ? '' : n < 0 ? 'Not a valid selector' : `${n} ${n === 1 ? 'match' : 'matches'} on this page`;
   $('selector').classList.toggle('invalid', n < 0);
 }
 
 function renderEditor() {
   $('editor').hidden = !edit;
+  $('home').hidden = !!edit;
   if (!edit) return;
+  $('target').textContent = edit.selector;
+  $('reach').hidden = !picked;
+  $('use-single').setAttribute('aria-pressed', edit.selector === picked?.single);
+  $('use-similar').setAttribute('aria-pressed', edit.selector === picked?.similar);
   $('selector').value = edit.selector;
   $('path').value = edit.path;
   $('css').value = edit.css;
-  for (const id of ['use-single', 'use-similar', 'use-parent']) $(id).disabled = !picked;
-  if (Object.keys(edit.props).some((p) => p in LAYOUT_PROPS)) $('layout-box').open = true;
   renderProps();
   renderCount();
 }
 
+function deleteEdit(e) {
+  return save(() => {
+    site.edits = site.edits.filter((x) => x.id !== e.id);
+    if (edit?.id === e.id) edit = null;
+  }).then(renderEditor);
+}
+
 function editRow(e) {
-  const toggle = element('input', { type: 'checkbox', checked: e.enabled, title: 'Enabled' });
+  const summary = presets.describe(e).join(', ') || 'no changes';
+  const toggle = element('input', { type: 'checkbox', className: 'switch', checked: e.enabled, title: 'On or off' });
+  toggle.setAttribute('aria-label', `${summary}: ${e.selector}`);
   toggle.addEventListener('change', () => save(() => { e.enabled = toggle.checked; }));
-  const open = element('button', { className: `open${e === edit ? ' current' : ''}`, textContent: e.selector, title: `${e.selector}${e.path ? `  on ${e.path}` : ''}` });
+  const open = element('button', { className: 'open', title: `${e.selector}${e.path ? `  on ${e.path}` : ''}` },
+    element('strong', { textContent: summary }), element('code', { textContent: e.selector }));
   open.addEventListener('click', () => {
     edit = e;
     picked = null;
     renderEditor();
-    renderSite();
+    send({ type: 'flash', selector: e.selector });
   });
-  const remove = element('button', { textContent: '×', title: 'Delete edit' });
-  remove.addEventListener('click', () => save(() => {
-    site.edits = site.edits.filter((x) => x !== e);
-    if (edit === e) edit = null;
-  }).then(renderEditor));
-  return element('li', { className: e.enabled ? '' : 'off' }, toggle, open, remove);
+  const remove = element('button', { className: 'delete', title: 'Delete this edit' }, icon('remove'));
+  remove.setAttribute('aria-label', `Delete edit: ${summary}`);
+  remove.addEventListener('click', () => deleteEdit(e));
+  return element('li', { className: e.enabled ? '' : 'off' }, open, toggle, remove);
 }
 
 function renderSite() {
   $('host').textContent = place?.host || 'This page cannot be edited';
   for (const el of document.querySelectorAll('[name="mode"], #pick, #export, #import')) el.disabled = !place;
   for (const radio of document.querySelectorAll('[name="mode"]')) radio.checked = radio.value === site?.mode;
-  $('undo').disabled = !history.length;
+  $('undo').disabled = !undoStack.length;
+  $('redo').disabled = !redoStack.length;
   $('edits').replaceChildren(...(site?.edits || []).map(editRow));
+  $('empty').hidden = !site || site.edits.length > 0;
+}
+
+const swatch = (value) => {
+  const i = element('i');
+  i.style.background = value;
+  return i;
+};
+
+function paletteOption([id, { name, colors }]) {
+  const radio = element('input', { type: 'radio', name: 'palette', value: id, checked: id === paletteName });
+  radio.addEventListener('change', () => choosePalette(id));
+  const strip = ['bg', 'surface', 'text', 'accent', 'danger', 'warning', 'success'].map((slot) => swatch(colors[slot]));
+  return element('label', {}, radio, element('span', { textContent: name }), element('span', { className: 'strip' }, ...strip));
 }
 
 function renderPalette() {
-  const { colors: palette, builtIn, author } = palettes[paletteName];
-  $('palette').replaceChildren(...options(Object.entries(palettes).map(([id, p]) => [id, p.name]), paletteName));
+  const { name, colors, builtIn, author } = palettes[paletteName];
+  for (const [slot, value] of Object.entries(colors)) document.documentElement.style.setProperty(`--tdm-${slot}`, value);
+  const hadFocus = $('palettes').contains(document.activeElement);
+  $('palettes').replaceChildren(...Object.entries(palettes).map(paletteOption));
+  if (hadFocus) $('palettes').querySelector(':checked').focus();
+  $('palette-name').textContent = name;
+  $('swatches').replaceChildren(...['surface', 'text', 'accent', 'danger', 'warning', 'success', 'purple'].map((slot) => swatch(colors[slot])));
   $('credit-onedark').hidden = !builtIn;
   $('credit-imported').hidden = builtIn;
   $('credit-imported').textContent = author ? `Imported palette by ${author}` : 'Imported palette';
   $('palette-delete').hidden = builtIn;
-  for (const [name, value] of Object.entries(palette)) document.documentElement.style.setProperty(`--tdm-${name}`, value);
-  $('swatches').replaceChildren(...Object.values(palette).map((value) => {
-    const i = element('i');
-    i.style.background = value;
-    return i;
-  }));
 }
 
 async function loadTab(force) {
@@ -274,7 +346,8 @@ async function loadTab(force) {
   site = place && await store.getSite(place.host);
   edit = null;
   picked = null;
-  history = [];
+  undoStack = [];
+  redoStack = [];
   renderSite();
   renderEditor();
 }
@@ -282,7 +355,8 @@ async function loadTab(force) {
 function setPicking(on) {
   picking = on;
   send({ type: on ? 'pick' : 'pick-stop' });
-  $('pick').textContent = on ? 'Cancel picking' : 'Pick element';
+  $('pick').classList.toggle('picking', on);
+  $('pick-label').textContent = on ? 'Cancel picking' : 'Pick element';
   $('status').textContent = on ? 'Click an element. ↑ ↓ for parent or child, Esc to cancel.' : '';
 }
 
@@ -320,7 +394,6 @@ function download(text, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-$('palette').addEventListener('change', () => choosePalette($('palette').value));
 $('palette-import').addEventListener('click', () => $('palette-file').click());
 
 // sources: [{ name, read: async () => text }]
@@ -392,13 +465,18 @@ document.addEventListener('keydown', (e) => {
 });
 $('choices').addEventListener('keydown', onChoicesKey);
 window.addEventListener('resize', () => $('choices').hidePopover());
-$('undo').addEventListener('click', async () => {
-  site = history.pop();
+async function timeTravel(from, to) {
+  if (!from.length) return;
+  to.push(site);
+  site = from.pop();
   await store.saveSite(place.host, site);
-  edit = site.edits.find((e) => e.id === edit?.id) || null;
+  const draft = picked && edit && { ...edit, props: {}, css: '' };
+  edit = site.edits.find((e) => e.id === edit?.id) || draft;
   renderSite();
   renderEditor();
-});
+}
+$('undo').addEventListener('click', () => timeTravel(undoStack, redoStack));
+$('redo').addEventListener('click', () => timeTravel(redoStack, undoStack));
 $('selector').addEventListener('change', () => useSelector($('selector').value.trim()));
 $('use-single').addEventListener('click', () => useSelector(picked.single));
 $('use-similar').addEventListener('click', () => useSelector(picked.similar));
@@ -407,20 +485,17 @@ $('use-parent').addEventListener('click', async () => {
   const found = await send({ type: 'pick-parent' }, { frameId });
   if (found === false && frameId) send({ type: 'pick-frame', frameId });
 });
-$('path').addEventListener('change', () => changeEdit((e) => { e.path = $('path').value.trim(); }));
+$('path').addEventListener('change', () => changeEdit((e) => { e.path = $('path').value.trim(); }).then(renderBadges));
 $('this-path').addEventListener('click', () => changeEdit((e) => { e.path = place.path; }).then(renderEditor));
-$('css').addEventListener('change', () => changeEdit((e) => { e.css = $('css').value; }));
-$('roles').append(...Object.entries(ROLES).map(([name, props]) => {
-  const button = element('button', { textContent: name });
-  button.addEventListener('click', () => changeEdit((e) => Object.assign(e.props, props)).then(renderProps));
-  return button;
-}));
+$('css').addEventListener('change', () => changeEdit((e) => { e.css = $('css').value; }).then(renderProps));
+$('delete').addEventListener('click', () => deleteEdit(edit));
 
 // Every change is already stored when its field loses focus, so only invalid input can hold this up.
 $('done').addEventListener('click', () => {
   const invalid = $('editor').querySelector('.invalid');
   if (invalid) {
     $('status').textContent = 'One value is not valid and was not saved.';
+    invalid.closest('details').open = true;
     invalid.focus();
     return;
   }
