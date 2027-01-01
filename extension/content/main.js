@@ -12,6 +12,8 @@
   let currentLook = null;
   let darkBase; // of the page itself: undefined = not measured yet, null = bright
   const isDark = () => typeof darkBase === 'number';
+  let brightPart = false; // something on a dark page is bright
+  let partObserver = null;
   let state = null;
   let running = null;
   let again = false;
@@ -20,8 +22,9 @@
     state = await browser.runtime.sendMessage({ type: 'state' });
     if (!state) return;
     const { mode } = state;
-    const active = mode !== 'off';
-    const css = rules.buildCss({ ...state, active });
+    const keepDark = mode === 'auto' && isDark();
+    const active = mode !== 'off' && (!keepDark || brightPart);
+    const css = rules.buildCss({ ...state, active, keepDark });
     if (css !== insertedCss) {
       await browser.runtime.sendMessage({ type: 'css', insert: css, remove: insertedCss });
       insertedCss = css;
@@ -39,6 +42,34 @@
     if (!active || currentLook !== key) engine.stop();
     if (active) engine.start(look);
     currentLook = key;
+    if (keepDark && !brightPart) waitForBrightPart();
+    else stopWaiting();
+  }
+
+  function stopWaiting() {
+    partObserver?.disconnect();
+    partObserver = null;
+  }
+
+  // Nothing is converted on a dark page until something bright shows up, for example a dialog.
+  function waitForBrightPart() {
+    if (partObserver) return;
+    let added = [document.documentElement]; // Once in full: unstyled form fields lose our colors only now.
+    let timer = 0;
+    const look = () => {
+      timer = 0;
+      const found = added.some((el) => el.isConnected && detect.hasBrightPart(el));
+      added = [];
+      if (!found) return;
+      brightPart = true;
+      refresh();
+    };
+    partObserver = new MutationObserver((mutations) => {
+      for (const { addedNodes } of mutations) added.push(...[...addedNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE));
+      if (added.length && !timer) timer = setTimeout(look, 300);
+    });
+    partObserver.observe(document, { childList: true, subtree: true });
+    look();
   }
 
   function refresh() {
@@ -59,9 +90,13 @@
   async function judge() {
     await refresh();
     if (!state || !document.body) return;
-    const base = engine.whilePaused(detect.darkBase);
-    if (base === darkBase) return;
+    const [base, bright] = engine.whilePaused(() => {
+      const found = detect.darkBase();
+      return [found, found !== null && ((brightPart && found === darkBase) || detect.hasBrightPart())];
+    });
+    if (base === darkBase && bright === brightPart) return;
     darkBase = base;
+    brightPart = bright;
     await refresh();
     if (isTop) browser.runtime.sendMessage({ type: 'judged' }).catch(() => {});
   }
@@ -95,6 +130,7 @@
   });
 
   const onDomReady = () => {
+    if (document.body) watchTheme();
     if (detect.hasContent()) judge();
   };
   const onLoad = () => {
@@ -104,6 +140,22 @@
       judge();
     }, 1500);
   };
+
+  // Many sites set their theme by script, some long after the page has loaded.
+  const THEME = ['class', 'data-theme', 'data-color-mode', 'data-bs-theme'];
+  let themeTimer = 0;
+  const themeObserver = new MutationObserver((mutations) => {
+    const changed = mutations.some(({ target, attributeName, oldValue }) => {
+      const value = target.getAttribute(attributeName);
+      return value !== oldValue && /dark|light|night|theme/i.test(`${value} ${oldValue}`);
+    });
+    if (!changed) return;
+    clearTimeout(themeTimer);
+    themeTimer = setTimeout(judge, 300);
+  });
+  const watchTheme = () => [document.documentElement, document.body].forEach((el) => {
+    themeObserver.observe(el, { attributes: true, attributeOldValue: true, attributeFilter: THEME });
+  });
 
   const headIsRead = () => new Promise((done) => {
     if (document.body) done();

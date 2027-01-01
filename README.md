@@ -37,7 +37,7 @@ Turn off other dark mode extensions and userscripts on the same pages.
 
 ## Use it
 
-- **Auto / Force / Off** is stored per site. Auto darkens only the bright parts of a page. Force puts your palette on
+- **Auto / Force / Off** is stored per site. Auto darkens bright pages. On a page that is already dark it only steps in for large bright parts. Force puts your palette on
   everything, also on pages that are already dark; strong colors such as colored buttons stay. Off changes nothing but your own edits.
 - **Pick element** (Alt+Shift+P): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.

@@ -1,5 +1,5 @@
 (() => {
-  const { color } = TDM;
+  const { color, selector: { deepRoots } } = TDM;
   const GRID = 6;
   const TYPICAL_DARK = 0.07;
 
@@ -52,7 +52,23 @@
     return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? TYPICAL_DARK;
   }
 
+  // Badges, switches and buttons are often bright on purpose, so only large areas and form fields count.
+  function isBrightPart(el) {
+    const { width, height } = el.getBoundingClientRect();
+    if (width * height < (/^(?:input|textarea|select)$/.test(el.localName) ? 1500 : 15000)) return false;
+    const style = getComputedStyle(el);
+    if (style.visibility !== 'visible') return false;
+    const bg = color.parse(style.backgroundColor);
+    if (bg && bg[3] >= 0.75) return color.lightness(bg) > 0.85;
+    if (!style.backgroundImage.includes('gradient(')) return false;
+    const stops = (style.backgroundImage.match(/rgba?\([^)]*\)/g) || []).map(color.parse);
+    return stops.length > 0 && stops.every((c) => c[3] > 0.9 && color.lightness(c) > 0.85);
+  }
+
+  const hasBrightPart = (start = document) => (start !== document && isBrightPart(start))
+    || deepRoots(start).some((root) => [...root.querySelectorAll('*')].some(isBrightPart));
+
   const hasContent = () => !!document.body && document.body.innerText.trim().length > 200;
 
-  TDM.detect = { darkBase, hasContent, TYPICAL_DARK };
+  TDM.detect = { darkBase, hasBrightPart, hasContent, TYPICAL_DARK };
 })();

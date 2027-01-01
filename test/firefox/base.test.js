@@ -39,6 +39,12 @@ before(async () => {
             root.innerHTML = '<div class="box">b<input></div>'; root.adoptedStyleSheets = [sheet];
             boxes[mode] = root;
           }</script>`,
+      '/own-dark': `<style>body{background:#161717;color:#fafafa}.green{background:#21c063}.ink{color:#0a0a0a}.knob{width:20px;height:20px;background:#fff}
+          .tint{fill:#aebac1}.late-dialog{height:200px;background:#fff;color:#111}</style>${filler}
+          <button class="green"><span class="ink">3</span></button><div class="knob"></div><span class="tint"><svg id="icon"><path d="M0 0h9v9z"/></svg></span>`,
+      '/late-theme': `<style>body{background:#fff;color:#111}body.dark{background:#161717;color:#fafafa}body.dark .ink{color:#0a0a0a}.ink{background:#21c063}</style>${filler}<b class="ink">3</b>
+          <script>setTimeout(() => { document.body.className = 'dark'; }, 2500)</script>`,
+      '/dark-form': `<style>body{background:#161717;color:#fafafa}</style>${filler}<input id="field">`,
       '/cards': `<style>body{background:#fff}.card{background:var(--c0);color:var(--c1)}</style>${filler}<script>
         let last = performance.now(); window.longest = 0;
         setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 20);
@@ -233,4 +239,33 @@ test('many elements with their own color variables do not freeze the page', asyn
   assert.ok(longest < 1500, `frozen for ${Math.round(longest)} ms`);
   await b.driver.executeScript("document.querySelector('.card').style.setProperty('--c0', '#ffffff')");
   await b.until(() => b.css('.card', 'background-color'), DARK.bg);
+});
+
+test('auto does nothing on a dark page until a large part of it is bright', async () => {
+  await b.open('/own-dark');
+  const own = async () => {
+    assert.equal(await b.css('.ink', 'color'), 'rgb(10, 10, 10)');
+    assert.equal(await b.css('.knob', 'background-color'), 'rgb(255, 255, 255)');
+    assert.equal(await b.css('#icon', 'fill'), 'rgb(174, 186, 193)');
+  };
+  await b.until(() => b.css('.ink', 'color'), 'rgb(10, 10, 10)');
+  await new Promise((r) => setTimeout(r, 2000));
+  await own();
+  await b.driver.executeScript("document.body.insertAdjacentHTML('beforeend', '<div class=\"late-dialog\">late</div>')");
+  await b.until(() => b.css('.late-dialog', 'background-color'), DARK.bg);
+  assert.equal(await b.css('#icon', 'fill'), 'rgb(174, 186, 193)');
+  assert.equal(await b.css('body', 'background-color'), 'rgb(22, 23, 23)');
+});
+
+test('a theme that turns dark after loading is noticed', async () => {
+  await b.open('/late-theme');
+  await b.until(() => b.css('body', 'background-color'), DARK.bg);
+  await b.until(() => b.css('body', 'background-color'), 'rgb(22, 23, 23)', 5000);
+  await b.until(() => b.css('.ink', 'color'), 'rgb(10, 10, 10)');
+});
+
+test('unstyled form fields on a dark page are darkened', async () => {
+  await b.open('/dark-form');
+  await new Promise((r) => setTimeout(r, 2000));
+  await b.until(() => b.css('#field', 'background-color'), DARK.sunken);
 });

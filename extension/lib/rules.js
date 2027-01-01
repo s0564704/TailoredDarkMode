@@ -4,10 +4,6 @@
 html[data-tdm-still], html[data-tdm-still] *, html[data-tdm-still] ::before, html[data-tdm-still] ::after { transition: none !important; }
 html[data-tdm] { color-scheme: dark !important; }
 html[data-tdm="top"] { background-color: var(--tdm-bg); }
-html[data-tdm] { color: var(--tdm-text); }
-a:any-link { color: var(--tdm-accent); }
-svg { fill: var(--tdm-text); }
-mask, clipPath { fill: #000; }
 input:not([type="checkbox" i], [type="radio" i], [type="range" i], [type="color" i], [type="image" i], [type="file" i]),
 textarea, select {
   background-color: var(--tdm-sunken);
@@ -24,6 +20,14 @@ input, textarea { caret-color: var(--tdm-accent); }
 :autofill { background-color: var(--tdm-sunken) !important; color: var(--tdm-text) !important; }
 fieldset, hr { border-color: var(--tdm-border); }
 dialog, [popover] { background-color: var(--tdm-surface); color: var(--tdm-text); }
+`;
+
+  // A dark page already has fitting defaults, and its icons often inherit their color.
+  const BRIGHT_PAGE_CSS = `
+html[data-tdm] { color: var(--tdm-text); }
+a:any-link { color: var(--tdm-accent); }
+svg { fill: var(--tdm-text); }
+mask, clipPath { fill: #000; }
 `;
 
   const PRESETS = {
@@ -82,10 +86,10 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
   const paletteCss = (palette) =>
     `:root, ::backdrop {\n${Object.entries(palette).map(([k, v]) => `  --tdm-${k}: ${v};`).join('\n')}\n}\n`;
 
-  function buildCss({ palette, active, host, path, edits, dimMedia }) {
+  function buildCss({ palette, active, keepDark, host, path, edits, dimMedia }) {
     const own = (dimMedia ? MEDIA_CSS : '') + edits.filter((e) => matchesPath(e.path, path)).map(editToCss).join('');
     if (!active && !own) return '';
-    return paletteCss(palette) + (active ? BASE_CSS + (PRESETS[host] || '') : '') + own;
+    return paletteCss(palette) + (active ? BASE_CSS + (keepDark ? '' : BRIGHT_PAGE_CSS) + (PRESETS[host] || '') : '') + own;
   }
 
   function sanitizeEdits(data) {

@@ -77,6 +77,12 @@ test('an edit can reach inside without beating edits on the children', () => {
   assert.ok(!('inside' in R.sanitizeEdits([{ ...edit, inside: 'x' }])[0]));
 });
 
+test('icons, links and text of a dark page are left alone', () => {
+  const css = (keepDark) => R.buildCss({ palette: PALETTES.dark, active: true, keepDark, host: 'x', path: '/', edits: [] });
+  assert.match(css(false), /\nsvg \{ fill/);
+  assert.doesNotMatch(css(true), /\nsvg \{|any-link|html\[data-tdm\] \{ color:/);
+});
+
 test('custom CSS that is off the page is kept but not used', () => {
   const edit = { selector: 'a', props: { color: 'red' }, css: 'top: 0', cssOff: true };
   assert.ok(!R.editToCss(edit).includes('top'));
