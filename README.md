@@ -69,3 +69,8 @@ change the hex values and the name, and import it again.
 - `extension/content/engine.js`: rewrites the page's stylesheets
 - `docs/demo`: records the GIFs above from a made-up page (needs `ffmpeg` and `uv`), for `dark`, `shortcuts`, `pictures` and `forms`:
   `node docs/demo/record.mjs dark /tmp/dark && uv run --with pillow docs/demo/render.py /tmp/dark docs/dark.gif`
+
+## License
+
+[GPL-3.0-or-later](LICENSE): you may use, change and share this. If you pass on a copy or a changed version, it has to
+stay under the same license, with its source code. The onedark.nvim colors keep their MIT license.
