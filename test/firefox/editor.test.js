@@ -60,6 +60,8 @@ before(async () => {
           #side{position:fixed;top:0;right:0;width:100px;height:200px;background:#a0f}#dim{position:fixed;inset:0;pointer-events:none}#foot{position:fixed;bottom:0;left:0;width:200px;height:30px;background:#0a0}.part{height:900px}
           #box{height:120px;width:200px;overflow:auto;margin-top:300px}#box b{position:sticky;top:0;display:block;height:20px;background:#ccc}</style>
         <div id="promo">promo</div><nav id="own">menu</nav><div class="part"><h3>First</h3><div id="box"><b>inner</b><div style="height:600px"></div></div></div><div class="part"></div><div id="side">side</div><div id="dim"></div><div id="foot">foot</div>`,
+      '/clear': `<!doctype html><style>body{margin:0;background:#fff}main{background:#246;color:#fff;padding:20px}p,div{width:200px;height:60px;margin:0 0 20px}#half{background:rgba(255,0,0,.5)}#solid{background:#fa0}.long{height:2000px}</style>
+        <main><p id="clear">clear</p><p id="half">half</p><p id="solid">solid</p></main><div class="long"></div>`,
       '/dragging': `<!doctype html><title>none</title><style>body{margin:0;background:#fff}.card{display:block;width:200px;height:80px;margin:30px;background:#fa0;color:#222}</style>
         <div><a class="card" href="#there" onclick="document.title='clicked'; return false">one</a><a class="card" href="#there">two</a></div>`,
       '/ranking': `<!doctype html><style>body{margin:0;background:#fff;color:#000}ul{margin:10px;padding:12px 20px;width:320px;list-style:none}li{padding:4px;background:#fff;color:#222}button{width:60px}</style>
@@ -1354,6 +1356,48 @@ test('what the page keeps at the top itself moves below an element that is stuck
   assert.equal(await inPage(() => [`${document.querySelectorAll('[data-tdm-below]').length}`]).then(([one]) => one[0]), '0');
   await scroll(0);
   await run("document.getElementById('cancel').click()");
+});
+
+test('a see-through popout takes along the color it was on', async () => {
+  await b.open('/clear');
+  await b.setMode('off');
+  await b.editor();
+  const color = (id) => inPage((name) => [getComputedStyle(document.getElementById(name)).backgroundColor], id).then(([one]) => one?.[0]);
+  const act = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  for (const [id, own, popped] of [['clear', 'rgba(0, 0, 0, 0)', /^(?:rgb\(34, 68, 102\)|color\(srgb 0\.13\d* 0\.26\d* 0\.4\))$/], ['half', 'rgba(255, 0, 0, 0.5)', /^color\(srgb 0\.56\d* 0\.13\d* 0\.2\)$/], ['solid', 'rgb(255, 170, 0)', 'rgb(255, 170, 0)']]) {
+    await pick(...await center(`#${id}`));
+    assert.equal(await color(id), own);
+    await act('#actions [data-preset=popout]');
+    await b.until(() => inPage((name) => `${document.getElementById(name).hasAttribute('data-tdm-float')}`, id).then(([one]) => one), 'true');
+    await b.until(() => color(id), popped);
+    if (id === 'clear') {
+      await b.page();
+      await shot('backed');
+      await b.editor();
+      await act('#actions [data-preset=clear]'); // No backdrop
+      await b.until(() => color(id), own);
+      await act('#actions [data-preset=clear]');
+      await b.until(() => color(id), popped);
+    }
+    await act('#actions [data-preset=popout]');
+    await b.until(() => color(id), own);
+    await run("document.getElementById('cancel').click()");
+  }
+  // The dark colors of a bright page come after the popout.
+  await pick(...await center('#clear'));
+  await act('#actions [data-preset=popout]');
+  await b.until(() => color('clear'), /^(?!rgba)/);
+  const before = await color('clear');
+  await b.setMode('force');
+  await b.editor();
+  const behind = () => inPage(() => [getComputedStyle(document.querySelector('main')).backgroundColor]).then(([one]) => one?.[0]);
+  await b.until(async () => {
+    const channels = (text) => (text.startsWith('color') ? text.match(/[\d.]+/g).map((n) => n * 255) : text.match(/[\d.]+/g).map(Number)).slice(0, 3).map(Math.round).join();
+    return channels(await color('clear')) === channels(await behind());
+  }, true);
+  assert.ok(before);
+  await run("document.getElementById('cancel').click()");
+  await b.setMode('auto');
 });
 
 test('a popout stays while scrolling, can be dragged, and is put back', async () => {

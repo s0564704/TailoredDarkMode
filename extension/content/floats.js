@@ -42,7 +42,7 @@
     return space;
   }
 
-  const VARS = ['inset', 'width', 'height', 'ratio', 'z', 'scale', 'origin', 'move', 'position', 'min', 'clip'];
+  const VARS = ['inset', 'width', 'height', 'ratio', 'z', 'scale', 'origin', 'move', 'position', 'min', 'clip', 'back'];
   const setVars = (el, values) => Object.entries(values).forEach(([k, v]) => {
     if (el.style.getPropertyValue(`--tdm-float-${k}`) !== v) el.style.setProperty(`--tdm-float-${k}`, v);
   });
@@ -78,8 +78,40 @@
   }
 
   function markLifted(item, height) {
-    const marks = [item.bare && 'bare', height && !isMedia(item.el) && 'sized'].filter(Boolean).join(' ');
+    const marks = [item.bare && 'bare', item.back && 'backed', height && !isMedia(item.el) && 'sized'].filter(Boolean).join(' ');
     if (item.el.getAttribute('data-tdm-float') !== marks) item.el.setAttribute('data-tdm-float', marks);
+  }
+
+  function alphaOf(color) {
+    if (color === 'transparent') return 0;
+    const [, a, b] = /^rgba\(.*,\s*([\d.]+)\)$|\/\s*([\d.]+)\)$/.exec(color) || [];
+    return Number(a ?? b ?? 1);
+  }
+
+  // Over other content a see-through window would be hard to read, so it takes along the color it was on.
+  function giveBackground(item) {
+    const { el, edit } = item;
+    if (!item.lifted || item.mode !== 'window') return;
+    const marks = el.getAttribute('data-tdm-float');
+    if (item.back) el.setAttribute('data-tdm-float', marks.replace('backed', ''));
+    const own = getComputedStyle(el).backgroundColor;
+    const alpha = alphaOf(own);
+    const isChosen = 'background-color' in edit.props || (!edit.cssOff && /background/.test(edit.css));
+    item.back = '';
+    if (alpha < 1 && !isChosen) {
+      let node = parentOf(item.space || el);
+      while (node && alphaOf(getComputedStyle(node).backgroundColor) < 0.5) node = parentOf(node);
+      const behind = node ? `rgb(from ${getComputedStyle(node).backgroundColor} r g b / 1)` : 'Canvas';
+      item.back = alpha ? `color-mix(in srgb, rgb(from ${own} r g b / 1) ${Math.round(alpha * 100)}%, ${behind})` : behind;
+      setVars(el, { back: item.back });
+    } else el.style.removeProperty('--tdm-float-back');
+    markLifted(item, float.geometry(edit.props).height);
+  }
+  let recolor = [];
+  // The page may get its dark colors only after a popout is in place.
+  function recolorSoon() {
+    recolor.forEach(clearTimeout);
+    recolor = [100, 600, 2500].map((ms) => setTimeout(() => items.forEach(giveBackground), ms));
   }
 
   // mode "window" has a bar and a corner, "above" stays at its place on the page.
@@ -96,6 +128,7 @@
     markLifted(item, float.geometry(item.edit.props).height);
     if (mode === 'above') show(el);
     else {
+      giveBackground(item);
       raise(el);
       item.bar = createBar(item);
     }
@@ -105,6 +138,7 @@
     const { el } = item;
     if (!item.lifted) return;
     item.lifted = false;
+    item.back = '';
     item.scaled = null;
     clearTimeout(item.fit);
     if (el.hasAttribute('data-tdm-raised')) {
@@ -733,6 +767,7 @@
     });
     watch(wanted.length > 0);
     update();
+    recolorSoon();
   }
 
   TDM.floats = { sync, holdKey };

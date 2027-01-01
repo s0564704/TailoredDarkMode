@@ -62,6 +62,7 @@
 [data-tdm-lower] { z-index: -1 !important; }
 [data-tdm-float~="sized"]:not(:fullscreen, #tdm#tdm#tdm#tdm) { overflow: auto !important; }
 [data-tdm-float~="bare"]:not(:fullscreen, #tdm#tdm#tdm#tdm) { padding: 0 !important; }
+[data-tdm-float~="backed"]:not(:fullscreen, #tdm#tdm#tdm#tdm) { background-color: var(--tdm-float-back) !important; }
 [data-tdm-float]:popover-open { border: 0; padding: 0; background: transparent; color: inherit; overflow: clip; }
 `;
 
