@@ -1,0 +1,51 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 12px; background: var(--tdm-bg); color: var(--tdm-text); font: 13px/1.45 system-ui, sans-serif; }
+h1 { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
+h2, summary { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--tdm-accent); }
+summary { cursor: pointer; }
+section, header { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--tdm-border); }
+button, input, select, textarea {
+  font: inherit; color: var(--tdm-text); background: var(--tdm-sunken);
+  border: 1px solid var(--tdm-border-strong); border-radius: 4px; padding: 4px 8px; min-width: 0;
+}
+textarea, #selector, #path { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
+textarea { resize: vertical; display: block; }
+button { flex-shrink: 0; background: var(--tdm-raised); cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--tdm-accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { flex: 1; background: var(--tdm-accent); color: var(--tdm-sunken); border-color: var(--tdm-accent); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--tdm-accent); outline-offset: 1px; }
+::placeholder { color: var(--tdm-muted); opacity: 1; }
+.row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.stack { display: block; margin-top: 6px; }
+.stack > span:first-child { display: block; margin-bottom: 3px; color: var(--tdm-muted); font-size: 12px; }
+.field { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.segmented { display: flex; border: 1px solid var(--tdm-border-strong); border-radius: 4px; overflow: hidden; }
+.segmented label { flex: 1; text-align: center; cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; }
+.segmented span { display: block; padding: 4px; background: var(--tdm-sunken); }
+.segmented input:checked + span { background: var(--tdm-accent); color: var(--tdm-sunken); font-weight: 600; }
+.segmented input:focus-visible + span { outline: 2px solid var(--tdm-text); outline-offset: -3px; }
+#swatches { display: flex; margin-top: 8px; border-radius: 4px; overflow: hidden; }
+#swatches i { flex: 1; height: 14px; }
+#status { margin: 8px 0 0; color: var(--tdm-warning); }
+#status:empty { display: none; }
+#count { color: var(--tdm-muted); font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.prop { display: grid; grid-template-columns: 86px 1fr 24px; gap: 6px; align-items: center; margin-top: 5px; }
+.prop.set > span { color: var(--tdm-accent); }
+.prop .inputs { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.prop .inputs > select, .prop .inputs > input[type="text"] { flex: 1; width: 100%; padding: 3px 5px; }
+.prop input[type="color"] { flex: none; width: 28px; height: 26px; padding: 2px; }
+.prop .dot { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--tdm-border-strong); }
+.prop .reset { padding: 0; width: 24px; height: 24px; visibility: hidden; }
+.prop.set .reset { visibility: visible; }
+.invalid { border-color: var(--tdm-danger) !important; }
+#edits { list-style: none; margin: 0; padding: 0; }
+#edits:empty::after { content: "None yet. Pick an element to start."; color: var(--tdm-muted); }
+#edits li { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
+#edits .open { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; text-align: left; font-family: ui-monospace, monospace; font-size: 12px; }
+#edits .current { border-color: var(--tdm-accent); }
+#edits .off { opacity: .55; }

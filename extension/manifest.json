@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Tailored Dark Mode",
+  "version": "0.1.0",
+  "description": "Automatic dark base for bright pages, plus a picker and editor to fix what it misses by hand.",
+  "permissions": ["scripting", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tailored-dark-mode@local",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
+  "content_security_policy": { "extension_pages": "script-src 'self'" },
+  "background": {
+    "scripts": ["lib/palettes.js", "lib/store.js", "background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "lib/palettes.js", "lib/color.js", "lib/rules.js", "lib/selector.js",
+        "content/detect.js", "content/engine.js", "content/picker.js", "content/main.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "action": { "default_title": "Open Tailored Dark Mode", "default_icon": "icons/icon.svg" },
+  "sidebar_action": {
+    "default_title": "Tailored Dark Mode",
+    "default_panel": "sidebar/sidebar.html",
+    "default_icon": "icons/icon.svg",
+    "open_at_install": false
+  },
+  "commands": {
+    "pick": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Pick an element"
+    }
+  }
+}

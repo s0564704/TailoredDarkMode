@@ -1,0 +1,136 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { Key, Origin } from 'selenium-webdriver';
+import { launch, DARK } from './helper.js';
+
+let b;
+const SHOTS = process.env.TDM_SHOTS;
+const shot = async (name) => {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  writeFileSync(`${SHOTS}/${name}.png`, await b.driver.takeScreenshot(), 'base64');
+};
+
+before(async () => {
+  b = await launch({
+    pages: {
+      '/form': `<style>body{margin:0;background:#fff;font:16px sans-serif}.css-1x2y3z-DivCard{padding:20px;margin:20px;background:#f8f8f8;border:1px solid #ddd}
+          button{padding:8px 16px} input,textarea{display:block;margin:8px 0;padding:8px;border:1px solid #ccc;border-radius:6px;background:#fff}</style>
+        <div class="css-1x2y3z-DivCard" id="first" style="color:#a00 !important"><h2>Upload</h2><label>Title<input name="title" placeholder="Add a title"></label>
+        <button id="go" onclick="document.title='clicked'">Post</button></div>
+        <div class="css-9a8b7c-DivCard" id="second"><textarea name="caption" placeholder="Describe your video"></textarea></div>
+        <div id="host"></div><iframe src="/inner" width="300" height="80"></iframe>
+        <script>document.getElementById('host').attachShadow({mode:'closed'}).innerHTML='<div class="inside" style="height:40px">shadow</div>'</script>`,
+      '/inner': '<body style="margin:0"><div class="framed" style="height:60px">framed</div>',
+      '/other': '<div class="css-1x2y3z-DivCard">other</div>',
+    },
+  });
+  await b.open('/form');
+  await b.until(() => b.css('body', 'background-color'), DARK.bg);
+});
+after(() => b?.close());
+
+const run = (script, ...args) => b.driver.executeScript(script, ...args);
+const value = (id) => run('return document.getElementById(arguments[0]).value', id);
+
+async function pick(x, y, keys = []) {
+  await b.editor();
+  await run("document.getElementById('pick').click()");
+  await b.page();
+  await new Promise((r) => setTimeout(r, 300));
+  const move = b.driver.actions().move({ x, y, origin: Origin.VIEWPORT }).move({ x: x + 2, y: y + 2, origin: Origin.VIEWPORT });
+  await move.perform();
+  for (const key of keys) await b.driver.actions().sendKeys(key).perform();
+  await shot('picking');
+  await b.driver.actions().click().perform();
+  await b.editor();
+  await b.until(() => run("return document.getElementById('pick').textContent"), 'Pick element');
+}
+
+async function setSelect(prop, v) {
+  await run(`const s = document.querySelector('[data-prop="' + arguments[0] + '"] select');
+    s.value = arguments[1]; s.dispatchEvent(new Event('change'))`, prop, v);
+}
+
+const center = async (selector) => {
+  await b.page();
+  return run('const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [Math.round(r.x + 12), Math.round(r.y + 6)]', selector);
+};
+
+test('picking selects an element without triggering it', async () => {
+  await pick(...await center('#go'));
+  assert.match(await value('selector'), /> button$/);
+  await b.page();
+  assert.notEqual(await b.driver.getTitle(), 'clicked');
+});
+
+test('a picked color applies to all similar elements and beats inline !important', async () => {
+  const [x, y] = await center('#first');
+  await pick(x - 8, y - 2);
+  assert.equal(await value('selector'), 'div[class*="-DivCard"]');
+  await b.until(() => run("return document.getElementById('count').textContent"), '2 matches');
+  await setSelect('color', '@success');
+  await b.page();
+  await b.until(() => b.css('#first', 'color'), 'rgb(152, 195, 121)');
+  await b.until(() => b.css('#second', 'color'), 'rgb(152, 195, 121)');
+});
+
+test('layout values, roles and free CSS apply', async () => {
+  await b.editor();
+  await run("[...document.querySelectorAll('#roles button')].find((x) => x.textContent === 'Card').click()");
+  await setSelect('position', 'sticky');
+  await run(`for (const [p, v] of [['top', '5'], ['z-index', '7']]) {
+    const i = document.querySelector('[data-prop="' + p + '"] input'); i.value = v; i.dispatchEvent(new Event('change')); }
+    const c = document.getElementById('css'); c.value = 'letter-spacing: 3px; color: @danger'; c.dispatchEvent(new Event('change'))`);
+  await shot('editor');
+  await b.page();
+  for (const [p, v] of [['background-color', DARK.surface], ['position', 'sticky'], ['top', '5px'], ['z-index', '7'], ['letter-spacing', '3px'], ['color', 'rgb(232, 102, 113)']]) {
+    await b.until(() => b.css('#second', p), v);
+  }
+  await shot('page');
+});
+
+test('edits survive a reload, work with the base off and follow the palette', async () => {
+  await b.open('/form');
+  await b.until(() => b.css('#second', 'position'), 'sticky');
+  await b.setMode('off');
+  await b.until(() => b.css('body', 'background-color'), 'rgb(255, 255, 255)');
+  await b.until(() => b.css('#second', 'background-color'), DARK.surface);
+  await b.editor();
+  await run("const p = document.getElementById('palette'); p.value = 'deep'; p.dispatchEvent(new Event('change'))");
+  await b.page();
+  await b.until(() => b.css('#second', 'background-color'), 'rgb(33, 40, 59)');
+  await b.setMode('auto');
+  await b.until(() => b.css('body', 'background-color'), 'rgb(26, 33, 46)');
+});
+
+test('an edit can be limited to a path', async () => {
+  await b.editor();
+  await run("document.getElementById('this-path').click()");
+  await b.open('/other');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await b.css('div', 'position'), 'static');
+  await b.open('/form');
+  await b.until(() => b.css('#second', 'position'), 'sticky');
+});
+
+test('undo takes back the last change', async () => {
+  await b.editor();
+  await run("document.getElementById('undo').click()");
+  await b.until(() => run("return document.querySelectorAll('#edits li').length"), 1);
+  await b.open('/other');
+  await b.until(() => b.css('div', 'position'), 'sticky');
+  await b.open('/form');
+});
+
+test('picks inside shadow DOM and iframes, and arrow up selects the parent', async () => {
+  const host = await center('#host');
+  await pick(...host);
+  assert.equal(await value('selector'), 'div.inside');
+  const frame = await center('iframe');
+  await pick(...frame);
+  assert.equal(await value('selector'), 'div.framed');
+  await pick(...await center('#go'), [Key.ARROW_UP]);
+  assert.equal(await value('selector'), 'div[class*="-DivCard"]');
+});

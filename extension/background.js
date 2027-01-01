@@ -1,0 +1,81 @@
+const { store } = TDM;
+
+const send = (tabId, message) => browser.tabs.sendMessage(tabId, message).catch(() => {});
+
+const handlers = {
+  async state(_, { tab }) {
+    const { host, path } = store.locate(tab.url);
+    const [site, palette, bright] = await Promise.all([
+      store.getSite(host), store.getPaletteName(), store.getVerdict(tab.url),
+    ]);
+    return { ...site, host, path, palette, bright };
+  },
+
+  async css({ insert, remove }, { tab, frameId }) {
+    const target = { tabId: tab.id, frameIds: [frameId] };
+    if (insert) await browser.scripting.insertCSS({ target, css: insert, origin: 'USER' });
+    if (remove) await browser.scripting.removeCSS({ target, css: remove, origin: 'USER' });
+  },
+
+  async verdict({ bright }, { tab }) {
+    if (await store.getVerdict(tab.url) === bright) return;
+    await store.saveVerdict(tab.url, bright);
+    await send(tab.id, { type: 'refresh' });
+  },
+
+  // No cookies: the copy ends up readable for the page, so it must not hold personal content.
+  async fetchCss({ url }) {
+    return loadCss(url, 0);
+  },
+};
+
+async function loadCss(url, depth) {
+  if (!/^https?:/.test(url)) return null;
+  const response = await fetch(url, { credentials: 'omit' });
+  if (!response.ok || !/^text\/css/i.test(response.headers.get('content-type') || '')) return null;
+  const css = absoluteUrls(await response.text(), response.url);
+  return depth < 4 ? inlineImports(css, depth) : css;
+}
+
+function absoluteUrls(css, base) {
+  const absolute = (path) => (/^(?:data:|blob:|#)/i.test(path) ? path : new URL(path, base).href);
+  return css
+    .replace(/(@import\s+)(["'])([^"']+)\2/gi, (_, at, q, path) => `${at}url("${absolute(path)}")`)
+    .replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]+))\s*\)/gi, (all, a, b, c) => {
+      const path = a ?? b ?? c;
+      return /^(?:data:|#)/i.test(path) ? all : `url("${absolute(path)}")`;
+    });
+}
+
+async function inlineImports(css, depth) {
+  const imports = [...css.matchAll(/@import\s+url\("([^"]+)"\)\s*([^;]*);/gi)];
+  let out = css;
+  for (const [statement, url, condition] of imports) {
+    if (/layer|supports/i.test(condition)) continue;
+    const inner = await loadCss(url, depth + 1).catch(() => null);
+    if (inner === null) continue;
+    out = out.replace(statement, () => (condition.trim() ? `@media ${condition} {${inner}}` : inner));
+  }
+  return out;
+}
+
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (sender.tab && Object.hasOwn(handlers, message.type)) return handlers[message.type](message, sender);
+});
+
+browser.storage.onChanged.addListener(async (_, area) => {
+  if (area !== 'local') return;
+  for (const tab of await browser.tabs.query({})) send(tab.id, { type: 'refresh' });
+});
+
+browser.tabs.onUpdated.addListener((tabId, { url }) => {
+  if (url) send(tabId, { type: 'refresh' });
+}, { properties: ['url'] });
+
+browser.action.onClicked.addListener(() => browser.sidebarAction.toggle());
+
+browser.commands.onCommand.addListener((command, tab) => {
+  if (command !== 'pick') return;
+  browser.sidebarAction.open();
+  send(tab.id, { type: 'pick' });
+});

@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../../extension/lib/rules.js';
+import '../../extension/lib/palettes.js';
+import '../../extension/lib/selector.js';
+
+const { rules: R, selector: S, PALETTES } = globalThis.TDM;
+
+test('turns an edit into important CSS with palette slots', () => {
+  assert.equal(
+    R.editToCss({ selector: '.a', props: { 'background-color': '@border-strong', 'z-index': '5', color: '' } }),
+    '.a {\n  background-color: var(--tdm-border-strong) !important;\n  z-index: 5 !important;\n}\n',
+  );
+});
+
+test('free CSS handles semicolons inside urls and existing !important', () => {
+  assert.deepEqual(
+    R.splitDeclarations('background: url("data:image/png;base64,x"); top: 0 !important; junk'),
+    [['background', 'url("data:image/png;base64,x")'], ['top', '0']],
+  );
+});
+
+test('edits cannot break out of their rule', () => {
+  assert.equal(R.editToCss({ selector: 'a{} b', props: { color: 'red' } }), '');
+  assert.equal(R.editToCss({ selector: 'a', props: { color: 'red} b{top:0' } }), '');
+});
+
+test('disabled edits and other paths are left out', () => {
+  const base = { palette: PALETTES.dark, active: false, host: 'x', path: '/upload' };
+  const edit = { selector: '.a', props: { color: 'red' } };
+  assert.equal(R.buildCss({ ...base, edits: [{ ...edit, enabled: false }] }), '');
+  assert.equal(R.buildCss({ ...base, edits: [{ ...edit, path: '/other' }] }), '');
+  assert.match(R.buildCss({ ...base, edits: [{ ...edit, path: '/up*' }] }), /--tdm-bg: #282c34[\s\S]*color: red/);
+});
+
+test('path patterns are literal apart from *', () => {
+  assert.ok(R.matchesPath('', '/x'));
+  assert.ok(R.matchesPath('/a.b/*', '/a.b/c'));
+  assert.ok(!R.matchesPath('/a.b', '/aXb'));
+});
+
+test('import drops broken entries', () => {
+  const [e, ...rest] = R.sanitizeEdits([{ selector: '.a', props: { color: 'red', top: 3 } }, null, {}]);
+  assert.equal(rest.length, 0);
+  assert.deepEqual(e.props, { color: 'red' });
+  assert.throws(() => R.sanitizeEdits({}));
+});
+
+test('tells stable names from generated ones', () => {
+  for (const ok of ['card', 'btn-primary', 'form__input', 'col-12', 'h2', 'DivContainer']) assert.ok(S.isStable(ok), ok);
+  for (const bad of ['css-1x2y3z', 'sc-bdVaJa', 'e1abc2d3', 'id-48213', 'active', 'is-open', 'w-1/2']) assert.ok(!S.isStable(bad), bad);
+});
+
+test('uses the stable part of generated class names', () => {
+  assert.equal(S.classToSelector('css-1x2y3z-DivCard'), '[class*="-DivCard"]');
+  assert.equal(S.classToSelector('Button_root__a1B2c'), '[class*="Button_root__"]');
+  assert.equal(S.classToSelector('block__element'), '.block__element');
+  assert.equal(S.classToSelector('css-1x2y3z'), null);
+});

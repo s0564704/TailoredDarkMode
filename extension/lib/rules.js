@@ -1,0 +1,92 @@
+(() => {
+  // Extension CSS has the "user" origin: without !important the page wins, with it we win.
+  const BASE_CSS = `
+html[data-tdm] { color-scheme: dark !important; }
+html[data-tdm="top"] { background-color: var(--tdm-bg); }
+html[data-tdm] { color: var(--tdm-text); }
+a:any-link { color: var(--tdm-accent); }
+svg { fill: var(--tdm-text); }
+mask, clipPath { fill: #000; }
+input:not([type="checkbox" i], [type="radio" i], [type="range" i], [type="color" i], [type="image" i], [type="file" i]),
+textarea, select {
+  background-color: var(--tdm-sunken);
+  color: var(--tdm-text);
+  border-color: var(--tdm-border-strong);
+}
+button, input:is([type="button" i], [type="submit" i], [type="reset" i]), ::file-selector-button {
+  background-color: var(--tdm-raised);
+  color: var(--tdm-text);
+  border-color: var(--tdm-border-strong);
+}
+input, textarea { caret-color: var(--tdm-accent); }
+::placeholder { color: var(--tdm-muted); opacity: 1; }
+:autofill { background-color: var(--tdm-sunken) !important; color: var(--tdm-text) !important; }
+fieldset, hr { border-color: var(--tdm-border); }
+dialog, [popover] { background-color: var(--tdm-surface); color: var(--tdm-text); }
+`;
+
+  const PRESETS = {
+    'www.tiktok.com': `
+img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_TikTokLogo"] {
+  filter: invert(1) hue-rotate(180deg) !important;
+}
+`,
+  };
+
+  const unsafe = (text) => /[{}]|\/\*|<\//.test(text);
+
+  function splitDeclarations(css) {
+    const parts = css.match(/(?:"[^"]*"|'[^']*'|\([^)]*\)|[^;"'(])+/g) || [];
+    return parts.flatMap((part) => {
+      const colon = part.indexOf(':');
+      const prop = part.slice(0, colon).trim();
+      const value = part.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim();
+      return colon > 0 && /^-{0,2}[a-z][\w-]*$/i.test(prop) && value ? [[prop, value]] : [];
+    });
+  }
+
+  const resolve = (value) => value.replace(/@([a-z][a-z-]*)/g, 'var(--tdm-$1)');
+
+  function editToCss(edit) {
+    const selector = (edit.selector || '').trim();
+    if (edit.enabled === false || !selector || unsafe(selector)) return '';
+    const declarations = Object.entries(edit.props || {})
+      .filter(([prop, value]) => /^[a-z-]+$/.test(prop) && value && !/;/.test(value))
+      .concat(splitDeclarations(edit.css || ''))
+      .filter(([, value]) => !unsafe(value))
+      .map(([prop, value]) => `  ${prop}: ${resolve(value)} !important;`);
+    return declarations.length ? `${selector} {\n${declarations.join('\n')}\n}\n` : '';
+  }
+
+  function matchesPath(pattern, path) {
+    if (!pattern) return true;
+    const source = pattern.split('*').map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+    return new RegExp(`^${source}$`).test(path);
+  }
+
+  const paletteCss = (palette) =>
+    `:root, ::backdrop {\n${Object.entries(palette).map(([k, v]) => `  --tdm-${k}: ${v};`).join('\n')}\n}\n`;
+
+  function buildCss({ palette, active, host, path, edits }) {
+    const own = edits.filter((e) => matchesPath(e.path, path)).map(editToCss).join('');
+    if (!active && !own) return '';
+    return paletteCss(palette) + (active ? BASE_CSS + (PRESETS[host] || '') : '') + own;
+  }
+
+  function sanitizeEdits(data) {
+    if (!Array.isArray(data)) throw new Error('This file does not contain a list of edits.');
+    const strings = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'string'));
+    return data.filter((e) => e && typeof e.selector === 'string').map((e) => ({
+      id: crypto.randomUUID(),
+      selector: e.selector,
+      path: typeof e.path === 'string' ? e.path : '',
+      enabled: e.enabled !== false,
+      props: strings(e.props),
+      css: typeof e.css === 'string' ? e.css : '',
+    }));
+  }
+
+  globalThis.TDM = Object.assign(globalThis.TDM || {}, {
+    rules: { buildCss, editToCss, matchesPath, splitDeclarations, sanitizeEdits },
+  });
+})();
