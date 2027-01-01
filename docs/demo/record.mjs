@@ -162,7 +162,7 @@ const scenes = {
   async forms() {
     await show(700);
     await pick('textarea');
-    await dragSide('#place .corner', 45, 50);
+    await dragSide('#place .corner', 20, 10);
     await side('#place [data-prop=width] input', 200);
     await type('#place [data-prop=width] input', '420');
     await side('#done', 500);
