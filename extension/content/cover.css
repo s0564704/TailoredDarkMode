@@ -1,0 +1,6 @@
+/* Hides the original colors until main.js sets data-tdm-ready. The ids only add weight: some pages
+   force their background with !important, which also beats animations. */
+html:not([data-tdm-ready], #tdm#tdm#tdm) { background: var(--tdm-bg, #1a212e) !important; }
+/* Runs out by itself if main.js never answers. */
+html:not([data-tdm-ready], #tdm#tdm#tdm) > body { animation: tdm-hold 3s step-end !important; }
+@keyframes tdm-hold { from, to { opacity: 0; } }

@@ -57,8 +57,28 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (sender.tab && Object.hasOwn(handlers, message.type)) return handlers[message.type](message, sender);
 });
 
+// Covers pages before their first paint. Sites that are switched off must not be covered, hence the dynamic list.
+async function updateCover() {
+  const off = Object.entries(await browser.storage.local.get())
+    .filter(([key, site]) => key.startsWith('site:') && site.mode === 'off')
+    .map(([key]) => key.slice(5)).filter((host) => /^[\w.-]+$/.test(host) && host !== 'file:');
+  const cover = {
+    id: 'cover', css: ['content/cover.css'], matches: ['<all_urls>'], runAt: 'document_start',
+    excludeMatches: off.sort().map((host) => `*://${host}/*`),
+  };
+  const [registered] = await browser.scripting.getRegisteredContentScripts({ ids: ['cover'] });
+  if (!registered) await browser.scripting.registerContentScripts([cover]);
+  else if (`${registered.excludeMatches || ''}` !== `${cover.excludeMatches}`) await browser.scripting.updateContentScripts([cover]);
+}
+let coverUpdate = Promise.resolve();
+const queueCoverUpdate = () => {
+  coverUpdate = coverUpdate.then(updateCover).catch((error) => console.warn('[Tailored Dark Mode]', error));
+};
+queueCoverUpdate();
+
 browser.storage.onChanged.addListener(async (_, area) => {
   if (area !== 'local') return;
+  queueCoverUpdate();
   for (const tab of await browser.tabs.query({})) send(tab.id, { type: 'refresh' });
 });
 

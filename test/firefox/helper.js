@@ -8,8 +8,9 @@ import firefox from 'selenium-webdriver/firefox.js';
 
 const UUID = '6b3c1c52-6a0e-4b3e-9a51-0d6a4c0f7a11';
 
-function serve(routes, headers = {}) {
-  const server = http.createServer((req, res) => {
+function serve(routes, headers = {}, delay = 0) {
+  const server = http.createServer(async (req, res) => {
+    if (delay) await new Promise((done) => setTimeout(done, delay));
     const body = routes[req.url.split('?')[0]];
     res.writeHead(body === undefined ? 404 : 200, {
       'content-type': req.url.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', ...headers[req.url],
@@ -19,11 +20,11 @@ function serve(routes, headers = {}) {
   return new Promise((done) => server.listen(0, () => done(server)));
 }
 
-export async function launch({ pages, css = {}, headers = () => ({}), host = 'localhost' }) {
+export async function launch({ pages, css = {}, headers = () => ({}), host = 'localhost', cdnDelay = 0, idle = 30000 }) {
   const dir = mkdtempSync(join(tmpdir(), 'tdm-'));
   const xpi = join(dir, 'extension.xpi');
   execFileSync('python3', ['-m', 'zipfile', '-c', xpi, ...['manifest.json', 'background.js', 'lib', 'content', 'sidebar', 'icons'].map((f) => resolve('extension', f))]);
-  const cdn = await serve(css);
+  const cdn = await serve(css, {}, cdnDelay);
   const cdnUrl = `http://127.0.0.1:${cdn.address().port}`;
   const site = await serve(
     Object.fromEntries(Object.entries(pages).map(([k, v]) => [k, v.replaceAll('$CDN', cdnUrl)])),
@@ -31,7 +32,8 @@ export async function launch({ pages, css = {}, headers = () => ({}), host = 'lo
   );
   const options = new firefox.Options().addArguments('-headless', '--width=1200', '--height=900')
     .setPreference('extensions.webextensions.uuids', JSON.stringify({ 'tailored-dark-mode@local': UUID }))
-    .setPreference('network.dns.localDomains', host);
+    .setPreference('network.dns.localDomains', host)
+    .setPreference('extensions.background.idle.timeout', idle);
   const closeServers = () => {
     for (const server of [site, cdn]) {
       server.close();

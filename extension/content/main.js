@@ -1,5 +1,10 @@
 (() => {
-  if (!(document instanceof HTMLDocument) || !/html/.test(document.contentType)) return;
+  const reveal = () => document.documentElement?.setAttribute('data-tdm-ready', '');
+  if (!(document instanceof HTMLDocument) || !/html/.test(document.contentType)) {
+    reveal();
+    return;
+  }
+  if (window !== window.top) document.documentElement?.setAttribute('data-tdm-wait', '');
 
   const { engine, picker, detect, rules } = TDM;
   const isTop = window === window.top;
@@ -96,7 +101,20 @@
     }, 1500);
   };
 
-  refresh();
+  const headIsRead = () => new Promise((done) => {
+    if (document.body) done();
+    else {
+      const observer = new MutationObserver(() => {
+        if (!document.body) return;
+        observer.disconnect();
+        done();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+  });
+
+  setTimeout(reveal, 3000);
+  refresh().then(headIsRead).then(engine.settled).finally(reveal);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onDomReady, { once: true });
   else onDomReady();
   if (document.readyState === 'complete') onLoad();

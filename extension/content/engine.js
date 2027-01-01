@@ -27,6 +27,7 @@
   let seenRules = new WeakMap(); // CSSStyleSheet -> { count, rules: WeakSet }
   let hidden = []; // rules whose colors the CSSOM does not reveal, see noteHidden()
   let overrides = [];
+  const pending = new Set(); // copies that are still loading
   const copies = new Map(); // cross-origin <link> -> { url, style }
 
   function change(style, prop, value) {
@@ -210,7 +211,10 @@
     copies.get(link)?.style?.remove();
     const copy = { url, style: null };
     copies.set(link, copy);
-    const css = await browser.runtime.sendMessage({ type: 'fetchCss', url }).catch(() => null);
+    const request = browser.runtime.sendMessage({ type: 'fetchCss', url }).catch(() => null);
+    pending.add(request);
+    const css = await request;
+    pending.delete(request);
     if (!css || !active || !link.isConnected || link.href !== url) {
       if (!active) copies.delete(link);
       return;
@@ -344,6 +348,13 @@
     document.documentElement?.removeAttribute('data-tdm');
   }
 
+  // Resolves when every stylesheet known by now is converted.
+  async function settled() {
+    if (!active) return;
+    update();
+    while (active && pending.size) await Promise.all(pending);
+  }
+
   // Undo and redo happen in one task, so nothing is painted in between.
   function whilePaused(fn) {
     if (!active) return fn();
@@ -359,5 +370,5 @@
     }
   }
 
-  TDM.engine = { start, stop, rescan, whilePaused, isActive: () => active };
+  TDM.engine = { start, stop, rescan, settled, whilePaused, isActive: () => active };
 })();
