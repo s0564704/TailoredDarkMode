@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/palettes.js';
+import '../../extension/lib/size.js';
 import '../../extension/lib/presets.js';
 
 const { ACTIONS, STYLES, active, toggle, describe } = globalThis.TDM.presets;
+const { size } = globalThis.TDM;
 
 test('a shortcut switches on and off without touching other values', () => {
   const on = toggle({ color: '@text' }, ACTIONS.remove);
@@ -34,5 +36,7 @@ test('only the closest style is shown as active', () => {
 test('describes an edit in words', () => {
   assert.deepEqual(describe({ props: toggle({}, ACTIONS.remove), css: '' }), ['removed']);
   assert.deepEqual(describe({ props: { ...STYLES.Card.props, top: '3px' }, css: 'a: b' }), ['Card', '+2 changes']);
+  assert.deepEqual(describe({ props: size.set({ opacity: '0.5', ...STYLES.Card.props }, 'width', '600px'), css: '' }), ['dimmed', '600px wide', 'Card']);
+  assert.deepEqual(describe({ props: size.toggleFull(size.toggleFull({}, 'width'), 'height'), css: '' }), ['full width', 'full height']);
   assert.deepEqual(describe({ props: { top: '3px' }, css: '' }), ['1 change']);
 });

@@ -30,6 +30,13 @@ before(async () => {
         <section id="embed"><iframe class="advert" src="/inner" width="300" height="80"></iframe></section>
         <svg class="logo" width="40" height="40"><path d="M0 0h40v40H0z"/></svg>
         <div class="css-1x2y3z" id="generated1x2y3z">no stable name</div><div>other</div>`,
+      '/size': `<!doctype html><style>body{margin:0}.box{width:500px;height:200px;margin-bottom:20px}.auto{height:auto}textarea{padding:10px;border:2px solid;margin:0}
+          #limited{max-width:120px;max-height:50px}.row{display:flex}.row div{width:80px}.shrink{display:inline-block}</style>
+        <div class="box"><textarea id="plain" cols="10" rows="2"></textarea></div>
+        <div class="box auto"><textarea id="inline" style="width:90px;height:40px"></textarea></div>
+        <div class="box"><textarea id="limited"></textarea></div>
+        <div class="box row"><textarea id="flexed" cols="10" rows="2" style="flex:none"></textarea><div id="neighbour">next</div></div>
+        <div class="shrink"><textarea id="shrunk" cols="10" rows="2"></textarea></div>`,
       '/other': '<div class="css-1x2y3z-DivCard">other</div>',
     },
   });
@@ -242,9 +249,9 @@ test('redo brings back what was undone, until something new is changed', async (
   await b.open('/other');
   await pick(...await center('div'));
   const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
-  const pressed = (id) => () => run("return document.querySelector(`#actions [data-preset=${arguments[0]}]`).ariaPressed", id);
+  const pressed = (id) => () => run("return document.querySelector(`[data-preset=${arguments[0]}]`).ariaPressed", id);
   const disabled = (id) => () => run('return document.getElementById(arguments[0]).disabled', id);
-  const act = async (id, button = `#actions [data-preset=${id}]`, state = 'true') => {
+  const act = async (id, button = `[data-preset=${id}]`, state = 'true') => {
     await click(button);
     await b.until(pressed(id), state);
   };
@@ -261,4 +268,88 @@ test('redo brings back what was undone, until something new is changed', async (
   await act('wide', '#undo', 'false');
   await act('invert');
   await b.until(disabled('redo'), true);
+});
+
+test('sizes make small elements bigger and can be taken back', async () => {
+  await b.open('/size');
+  await b.setMode('off');
+  await b.editor();
+  for (let left = await run("return document.querySelectorAll('#edits li').length"); left; left--) {
+    await run("document.querySelector('#edits .delete').click()");
+    await b.until(() => run("return document.querySelectorAll('#edits li').length"), left - 1);
+  }
+  await b.page();
+  const rect = (id) => run('const r = document.getElementById(arguments[0]).getBoundingClientRect(); return [r.width, r.height].map(Math.round).join("x")', id);
+  const becomes = async (id, expected) => {
+    await b.page();
+    await b.until(() => rect(id), expected);
+    await b.editor();
+  };
+  const type = (axis, text) => run("const i = document.getElementById('size-' + arguments[0]); i.value = arguments[1]; i.dispatchEvent(new Event('change'))", axis, text);
+  const fill = (id) => run('document.querySelector(`#fills [data-preset=${arguments[0]}]`).click()', id);
+  const pressed = (id) => run('return document.querySelector(`#fills [data-preset=${arguments[0]}]`).ariaPressed', id);
+  const edits = () => run("return document.querySelectorAll('#edits li').length");
+  const badge = () => run("return document.querySelector('#layout-box .badge').textContent");
+  const pickId = async (id) => {
+    await b.page();
+    await run('document.getElementById(arguments[0]).scrollIntoView({ block: "center" })', id);
+    const original = await rect(id);
+    await pick(...await center(`#${id}`));
+    await run("document.getElementById('use-single').click()");
+    await b.until(() => value('selector'), `#${id}`);
+    const [width, height] = original.split('x');
+    assert.deepEqual(await run("return ['width', 'height'].map((a) => document.getElementById('size-' + a).placeholder)"), [`${width}px`, `${height}px`]);
+    return original;
+  };
+  const windowHeight = await run('return innerHeight');
+
+  for (const [id, full, exact] of [
+    ['plain', '500x200', '300x150'],
+    ['inline', `500x${windowHeight}`, '300x150'],
+    ['limited', '500x200', '300x150'],
+    ['flexed', '420x200', '300x150'],
+    ['shrunk', null, '300x150'],
+  ]) {
+    const original = await pickId(id);
+    if (full) {
+      await fill('wide');
+      await fill('tall');
+      await becomes(id, full);
+      assert.equal(await pressed('wide'), 'true');
+      assert.equal(await pressed('tall'), 'true');
+    }
+    await type('width', '300');
+    await type('height', '150px');
+    await becomes(id, exact);
+    assert.equal(await pressed('wide'), 'false');
+    assert.equal(await pressed('tall'), 'false');
+    await type('width', '');
+    await type('height', '');
+    await becomes(id, original);
+    assert.equal(await badge(), '');
+  }
+
+  await pickId('plain');
+  await type('width', '900');
+  await type('height', '20rem');
+  await becomes('plain', '500x320');
+  await run("document.documentElement.style.width = '330px'; document.body.style.width = '302px'; document.getElementById('sizes').scrollIntoView({ block: 'center' })");
+  await shot('size');
+  await run("document.documentElement.style.width = document.body.style.width = ''");
+  await b.driver.findElement({ id: 'size-height' }).sendKeys(Key.ARROW_UP);
+  await b.until(() => value('size-height'), '21rem');
+  await type('width', 'abc');
+  await run("document.getElementById('done').click()");
+  assert.equal(await run("return document.activeElement.id + document.getElementById('editor').hidden"), 'size-widthfalse');
+  await fill('wide');
+  await b.until(() => value('size-width'), '100%');
+  const row = (prop) => run("return document.querySelector(`#layout [data-prop=${arguments[0]}] input`).value", prop);
+  assert.equal(await row('width'), '100%');
+  await run("const i = document.querySelector('#layout [data-prop=width] input'); i.value = '250'; i.dispatchEvent(new Event('change'))");
+  await b.until(() => value('size-width'), '250px');
+  assert.equal(await pressed('wide'), 'false');
+  assert.equal(await row('max-width'), '');
+  const before = await edits();
+  await run("document.getElementById('delete').click()");
+  await b.until(edits, before - 1);
 });

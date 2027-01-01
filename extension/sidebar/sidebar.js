@@ -1,4 +1,4 @@
-const { presets, rules, store, paletteFile } = TDM;
+const { presets, size, rules, store, paletteFile } = TDM;
 const $ = (id) => document.getElementById(id);
 
 const MAIN_COLORS = { 'background-color': 'Background', color: 'Text', 'border-color': 'Border' };
@@ -60,6 +60,7 @@ function changeEdit(change) {
 
 function setProp(prop, value) {
   return changeEdit((e) => {
+    if (size.AXES.includes(prop)) e.props = size.clear(e.props, prop);
     if (value) e.props[prop] = value;
     else delete e.props[prop];
   });
@@ -197,13 +198,13 @@ function layoutRow([prop, choices]) {
 
 const slotColor = (value) => palettes[paletteName].colors[value?.slice(1)] || '';
 
-function tile(id, preset, pressed, picture) {
+function tile(id, preset, pressed, picture, change = (props) => presets.toggle(props, preset, picked?.computed)) {
   const button = element('button', { title: preset.hint || '' }, picture, element('span', { textContent: preset.label }));
   button.dataset.preset = id;
   button.setAttribute('aria-pressed', pressed);
   button.addEventListener('click', async () => {
     const group = button.parentElement.id;
-    await changeEdit((e) => { e.props = presets.toggle(e.props, preset, picked?.computed); });
+    await changeEdit((e) => { e.props = change(e.props); });
     renderProps();
     $(group).querySelector(`[data-preset="${id}"]`)?.focus();
   });
@@ -216,6 +217,50 @@ function styleSample({ props }) {
   sample.style.color = slotColor(props.color);
   sample.style.borderColor = slotColor(props['border-color']) || 'transparent';
   return sample;
+}
+
+const measured = (axis) => (picked ? `${Math.round(picked.box[axis])}px` : '');
+
+function sizeField(axis) {
+  const input = element('input', { type: 'text', id: `size-${axis}`, spellcheck: false, autocomplete: 'off', title: 'px, %, vh, vw, rem or em. Empty = unchanged' });
+  const apply = (value) => changeEdit((e) => { e.props = size.set(e.props, axis, value); }).then(renderProps);
+  const stepBy = (direction) => {
+    const from = size.parse(input.value) || size.parse(edit.props[axis] || '') || measured(axis) || '100px';
+    return apply(size.step(from, direction));
+  };
+  const stepButton = (text, name, direction) => {
+    const button = element('button', { textContent: text, title: `${name} ${axis}` });
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', () => stepBy(direction));
+    return button;
+  };
+  input.addEventListener('change', () => {
+    const value = size.parse(input.value);
+    input.classList.toggle('invalid', value === null);
+    if (value !== null) apply(value);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    stepBy(e.key === 'ArrowUp' ? 1 : -1);
+  });
+  return element('div', {},
+    element('label', { htmlFor: input.id, textContent: axis === 'width' ? 'Width' : 'Height' }),
+    element('div', { className: 'stepper' }, stepButton('−', 'Decrease', -1), input, stepButton('+', 'Increase', 1)));
+}
+
+function renderSize() {
+  for (const axis of size.AXES) {
+    const input = $(`size-${axis}`);
+    input.value = edit.props[axis] || '';
+    input.placeholder = measured(axis) || 'unchanged';
+    input.classList.remove('invalid');
+  }
+  $('fills').replaceChildren(...size.AXES.map((axis) => {
+    const fill = size.FILLS[axis];
+    return tile(fill.id, fill, size.isFull(edit.props, axis), icon(fill.id),
+      (props) => size.toggleFull(props, axis, axis === 'width' || picked?.box.canFillHeight));
+  }));
 }
 
 function renderTiles() {
@@ -241,6 +286,7 @@ function renderProps() {
   $('colors-more').replaceChildren(...Object.entries(MORE_COLORS).map(colorRow));
   $('layout').replaceChildren(...Object.entries(LAYOUT_PROPS).map(layoutRow));
   renderTiles();
+  renderSize();
   renderBadges();
   $('delete').disabled = !isSaved();
   if (focused) document.querySelector(`.prop[data-prop="${focused}"] :is(.choice, select, input)`)?.focus();
@@ -463,6 +509,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') setPicking(false);
   else send({ type: 'pick-key', key: e.key });
 });
+$('sizes').append(...size.AXES.map(sizeField));
 $('choices').addEventListener('keydown', onChoicesKey);
 window.addEventListener('resize', () => $('choices').hidePopover());
 async function timeTravel(from, to) {
@@ -495,7 +542,8 @@ $('done').addEventListener('click', () => {
   const invalid = $('editor').querySelector('.invalid');
   if (invalid) {
     $('status').textContent = 'One value is not valid and was not saved.';
-    invalid.closest('details').open = true;
+    const box = invalid.closest('details');
+    if (box) box.open = true;
     invalid.focus();
     return;
   }

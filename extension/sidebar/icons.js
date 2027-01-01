@@ -10,6 +10,7 @@ const ICONS = {
   unstick: 'M4 4h16M12 8v12M7 15l5 5 5-5',
   front: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   wide: 'M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3',
+  tall: 'M5 3h14M5 21h14M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3',
   clear: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 15l6-6',
   invert: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 8h7M12 12h9M12 16h7',
 };

@@ -122,9 +122,20 @@
     key(e.key);
   }
 
+  // Percent heights only work in a container with a definite height. An animation tests that without touching the DOM.
+  function canFillHeight(el) {
+    const before = el.getBoundingClientRect().height;
+    const probe = el.animate([{ minHeight: '100000%' }, { minHeight: '100000%' }], { duration: 1000 });
+    const after = el.getBoundingClientRect().height;
+    probe.cancel();
+    return after > before;
+  }
+
   function describe(el) {
     const style = getComputedStyle(el);
+    const { width, height } = el.getBoundingClientRect();
     return {
+      box: { width, height, canFillHeight: canFillHeight(el) },
       tag: el.localName,
       single: selector.single(el),
       similar: selector.similar(el),
