@@ -1,4 +1,6 @@
 (() => {
+  const { size } = TDM;
+
   // "clears" drops leftovers of an opposite action, "lifts" needs a positioned element to have an effect.
   const ACTIONS = {
     remove: { label: 'Remove', done: 'removed', hint: 'Take it out, the space closes', props: { display: 'none' } },
@@ -7,7 +9,6 @@
     stick: { label: 'Stick to top', done: 'sticky', hint: 'Stays visible while scrolling', props: { position: 'sticky', top: '0', 'z-index': '100' } },
     unstick: { label: 'Unstick', done: 'unstuck', hint: 'Scrolls away with the page', props: { position: 'static' }, clears: ['top', 'z-index'] },
     front: { label: 'To front', done: 'in front', hint: 'Above everything else', props: { 'z-index': '9999' }, lifts: true },
-    wide: { label: 'Full width', done: 'full width', hint: 'Use all the space available', props: { width: '100%', 'max-width': 'none' } },
     clear: { label: 'No backdrop', done: 'no backdrop', hint: 'Remove background and shadow', props: { 'background-color': 'transparent', 'background-image': 'none', 'box-shadow': 'none' } },
     invert: { label: 'Invert', done: 'inverted', hint: 'For dark logos and images', props: { filter: 'invert(1) hue-rotate(180deg)' } },
   };
@@ -39,8 +40,8 @@
   }
 
   function describe({ props, css }) {
-    const names = [[ACTIONS, active(props, ACTIONS)], [STYLES, active(props, STYLES)]]
-      .flatMap(([presets, ids]) => ids.map((id) => presets[id]));
+    const used = (presets) => active(props, presets).map((id) => presets[id]);
+    const names = [...used(ACTIONS), ...size.describe(props), ...used(STYLES)];
     const covered = new Set(names.flatMap((preset) => Object.keys(preset.props)));
     const border = TDM.border.describe(props);
     if (border && !(border === 'border' && names.includes(STYLES['Border only']))) names.push({ done: border });
