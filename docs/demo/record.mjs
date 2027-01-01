@@ -9,7 +9,7 @@ const SIDE = 330;
 
 mkdirSync(out, { recursive: true });
 const html = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
-const b = await launch({ host: 'tidepool.example', pages: { '/': html('page.html'), '/photos': html('photos.html') } });
+const b = await launch({ host: 'demo.example', pages: { '/': html('page.html'), '/photos': html('photos.html') } });
 const run = (script, ...args) => b.driver.executeScript(script, ...args);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const timeline = [];
