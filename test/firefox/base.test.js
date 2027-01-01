@@ -24,7 +24,11 @@ before(async () => {
         <div class="var">v</div><div class="channel">c</div><div class="line">l</div><div class="fade">f</div><div class="brand">brand</div>
         <table><tr><td id="old" bgcolor="#ffffff">old</td></tr></table>
         <svg width="20" height="20"><path id="icon" d="M0 0h9v9z"/><path id="black" fill="#000" d="M0 0h9v9z"/></svg>${filler}`,
-      '/dark': `<style>body{background:#101014;color:#eee}</style><div id="x">${filler}</div>`,
+      '/dark': `<style>body{background:#101014;color:#eee}</style><div class="bright" style="background:#fff;color:#111">b</div><div id="x" style="border:1px solid #30363d">${filler}</div>`,
+      '/slate': `<style>:root{--card:#1e293b}body{margin:0;background:#0f172a;color:#e2e8f0;transition:background-color 2s}
+          .card{background:var(--card);color:#94a3b8;border:1px solid #334155} .go{background:#238636;color:#fff}
+          input{background:#020617;color:#e2e8f0}</style><div class="card">card</div><button class="go">go</button><input>${filler}
+          <iframe id="frame" src="/dark"></iframe>`,
       '/csp': `<link rel="stylesheet" href="$CDN/site.css"><div class="cdn">cdn</div><div class="imported">i</div>${filler}`,
       '/nested': `${filler}<iframe id="frame" src="/inner"></iframe><div id="open"></div><div id="closed"></div><script>
           const sheet = new CSSStyleSheet(); sheet.replaceSync('.box{background-color:#fff;color:#000}');
@@ -34,6 +38,8 @@ before(async () => {
             root.innerHTML = '<div class="box">b<input></div>'; root.adoptedStyleSheets = [sheet];
             boxes[mode] = root;
           }</script>`,
+      '/media': `<div id="bg" style="width:9px;height:9px;background:url(x.png)"></div><div id="text" style="background:url(x.png)">text</div><img><video></video><canvas></canvas><iframe id="frame" src="/media-frame"></iframe>${filler}`,
+      '/media-frame': '<video></video>',
       '/inner': '<style>.box{background:#fff;color:#000}</style><div class="box">inner</div>',
     },
   });
@@ -56,10 +62,10 @@ test('a bright page turns dark by itself, forms included', async () => {
 test('variables, channel variables, old attributes and icons are converted, brand colors stay', async () => {
   await b.until(() => b.css('.var', 'background-color'), DARK.bg);
   await b.until(() => b.css('.var', 'color'), DARK.text);
-  await b.until(() => b.css('.var', 'border-top-color'), 'rgb(59, 63, 76)');
+  await b.until(() => b.css('.var', 'border-top-color'), 'rgb(42, 50, 74)');
   await b.until(() => b.css('.channel', 'background-color'), DARK.bg);
-  await b.until(() => b.css('.line', 'border-bottom-color'), 'rgb(59, 63, 76)');
-  await b.until(() => b.css('.fade', 'background-image'), /40, 44, 52|0\.15/);
+  await b.until(() => b.css('.line', 'border-bottom-color'), 'rgb(42, 50, 74)');
+  await b.until(() => b.css('.fade', 'background-image'), /26, 33, 46|0\.15/);
   await b.until(() => b.css('#old', 'background-color'), DARK.bg);
   await b.until(() => b.css('#icon', 'fill'), DARK.text);
   await b.until(() => b.css('#black', 'fill'), DARK.text);
@@ -90,14 +96,36 @@ test('off restores the original colors without a reload, auto brings the base ba
   await b.until(() => b.css('body', 'background-color'), DARK.bg);
 });
 
-test('a dark page stays untouched until switched on', async () => {
+test('auto keeps a dark page and darkens only its bright parts', async () => {
   await b.open('/dark');
-  await new Promise((r) => setTimeout(r, 2200));
-  await b.until(() => b.css('html', 'color-scheme'), 'normal');
-  await b.setMode('on');
-  await b.until(() => b.css('html', 'color-scheme'), 'dark');
-  await b.setMode('auto');
-  await b.until(() => b.css('html', 'color-scheme'), 'normal');
+  await b.until(() => b.css('.bright', 'background-color'), DARK.bg);
+  await b.until(() => b.css('.bright', 'color'), DARK.text);
+  await b.until(() => b.css('html', 'background-color'), 'rgba(0, 0, 0, 0)');
+  await new Promise((r) => setTimeout(r, 1800));
+  await b.until(() => b.css('body', 'background-color'), 'rgb(16, 16, 20)');
+  await b.until(() => b.css('body', 'color'), 'rgb(238, 238, 238)');
+  await b.until(() => b.css('#x', 'border-top-color'), 'rgb(48, 54, 61)');
+});
+
+test('the sidebar notices a dark page that is only measured after it was opened', async () => {
+  const note = () => b.driver.executeScript("return document.getElementById('own-dark').hidden");
+  await b.editor();
+  await b.open('/bright');
+  await new Promise((r) => setTimeout(r, 500));
+  await b.editor();
+  await b.driver.executeScript(`
+    const ask = browser.tabs.sendMessage.bind(browser.tabs);
+    browser.tabs.sendMessage = async (id, message, options) => {
+      await new Promise((r) => setTimeout(r, 20));
+      return message.type === 'is-dark' && !window.judged ? false : ask(id, message, options);
+    };
+    browser.runtime.onMessage.addListener((m) => { if (m.type === 'judged') window.judged = true; });`);
+  await b.open('/dark');
+  await b.editor();
+  await b.until(note, false);
+  await b.driver.executeScript('location.reload()');
+  await b.until(() => b.driver.executeScript("return !!document.querySelector('[name=mode]:checked')"), true);
+  await b.page();
 });
 
 test('CSS from another domain works under a strict page policy', async () => {
@@ -117,4 +145,72 @@ test('iframes, shadow DOM and constructed stylesheets are converted', async () =
   await b.driver.switchTo().frame(b.driver.findElement({ id: 'frame' }));
   await b.until(() => b.css('.box', 'background-color'), DARK.bg);
   await b.driver.switchTo().defaultContent();
+});
+
+test('force puts the palette on a dark page, follows palette changes and can be undone', async () => {
+  await b.open('/slate');
+  const look = async ([bg, card, field]) => {
+    await b.until(() => b.css('body', 'background-color'), bg, 6000);
+    await b.until(() => b.css('.card', 'background-color'), card);
+    await b.until(() => b.css('input', 'background-color'), field);
+  };
+  const own = ['rgb(15, 23, 42)', 'rgb(30, 41, 59)', 'rgb(2, 6, 23)'];
+  const note = () => b.driver.executeScript("return document.getElementById('own-dark').hidden");
+  const choose = async (palette) => {
+    await b.editor();
+    await b.driver.executeScript('document.querySelector(`#palettes [value=${arguments[0]}]`).click()', palette);
+    await b.page();
+  };
+  await look(own);
+  await b.editor();
+  await b.until(note, false);
+  await b.setMode('force');
+  await look([DARK.bg, DARK.surface, DARK.sunken]);
+  await b.until(() => b.css('body', 'color'), DARK.text);
+  await b.until(() => b.css('.card', 'color'), DARK.muted);
+  await b.until(() => b.css('.card', 'border-top-color'), 'rgb(42, 50, 74)');
+  await b.until(() => b.css('.go', 'background-color'), 'rgb(35, 134, 54)');
+  await b.driver.switchTo().frame(b.driver.findElement({ id: 'frame' }));
+  await b.until(() => b.css('body', 'background-color'), DARK.bg);
+  await b.driver.switchTo().defaultContent();
+  await b.editor();
+  await b.until(note, true);
+  await choose('dark');
+  await look(['rgb(40, 44, 52)', 'rgb(49, 53, 63)', 'rgb(33, 37, 43)']);
+  await choose('deep');
+
+  await b.open('/slate');
+  await new Promise((r) => setTimeout(r, 2000));
+  await look([DARK.bg, DARK.surface, DARK.sunken]);
+  await b.setMode('auto');
+  await look(own);
+});
+
+test('the shortcut and the switch dim all media, in frames too', async () => {
+  const sees = async (value) => {
+    for (const el of ['img', 'video', 'canvas', '#bg']) await b.until(() => b.css(el, 'filter'), value);
+    await b.until(() => b.css('#text', 'filter'), 'none');
+    await b.driver.switchTo().frame(b.driver.findElement({ id: 'frame' }));
+    await b.until(() => b.css('video', 'filter'), value);
+    await b.driver.switchTo().defaultContent();
+  };
+  const sidebar = (script) => async () => {
+    await b.editor();
+    const result = await b.driver.executeScript(script);
+    await b.page();
+    return result;
+  };
+  const isOn = sidebar("return document.getElementById('dim-media').checked");
+  await b.open('/media');
+  await sees('none');
+  await b.shortcut('dim-media');
+  await sees('brightness(0.6)');
+  await b.until(isOn, true);
+  await sidebar("document.getElementById('undo').click()")();
+  await sees('none');
+  await sidebar("document.getElementById('dim-media').click()")();
+  await sees('brightness(0.6)');
+  await b.shortcut('dim-media');
+  await sees('none');
+  await b.until(isOn, false);
 });

@@ -12,12 +12,15 @@
       <h1 id="host">–</h1>
       <button id="undo" class="icon-button" data-icon="undo" title="Undo" aria-label="Undo" disabled></button>
       <button id="redo" class="icon-button" data-icon="redo" title="Redo" aria-label="Redo" disabled></button>
+      <button id="show-history" class="icon-button" data-icon="history" title="History of changes on this site" aria-label="History of changes on this site" aria-expanded="false" aria-controls="history"></button>
     </div>
+    <ol id="history" aria-label="Changes on this site, newest first" hidden></ol>
     <div class="segmented" role="radiogroup" aria-label="Dark mode on this site">
-      <label title="Dark when the page is bright"><input type="radio" name="mode" value="auto"><span>Auto</span></label>
-      <label title="Always dark on this site"><input type="radio" name="mode" value="on"><span>On</span></label>
-      <label title="Only your own edits"><input type="radio" name="mode" value="off"><span>Off</span></label>
+      <label title="Darkens only the bright parts of the page"><input type="radio" name="mode" value="auto"><span>Auto</span></label>
+      <label title="Puts your palette on everything, also on pages that are already dark"><input type="radio" name="mode" value="force"><span>Force</span></label>
+      <label title="Leaves the page as it is, apart from your own edits"><input type="radio" name="mode" value="off"><span>Off</span></label>
     </div>
+    <p id="own-dark" hidden>This page has its own dark colors. Choose Force to use your palette instead.</p>
     <button id="pick" class="primary" data-icon="pick"><span id="pick-label">Pick element</span><kbd>Alt+Shift+P</kbd></button>
     <p id="status" role="status"></p>
   </header>
@@ -82,6 +85,9 @@
   </main>
 
   <div id="home">
+    <label id="media" title="Pictures, videos, animations and canvases on this site">
+      <span>Dim pictures and videos</span><kbd>Alt+Shift+D</kbd><input type="checkbox" id="dim-media" class="switch">
+    </label>
     <section>
       <h2>Edits on this site</h2>
       <ul id="edits"></ul>
@@ -124,6 +130,7 @@
   <script src="../lib/size.js"></script>
   <script src="../lib/presets.js"></script>
   <script src="../lib/color.js"></script>
+  <script src="../lib/history.js"></script>
   <script src="../lib/palette-file.js"></script>
   <script src="../lib/rules.js"></script>
   <script src="../lib/store.js"></script>

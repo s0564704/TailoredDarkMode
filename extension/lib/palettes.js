@@ -114,5 +114,5 @@
     'Border only': { 'border-color': '@border' },
   };
 
-  globalThis.TDM = Object.assign(globalThis.TDM || {}, { PALETTES, DEFAULT_PALETTE: 'dark', ROLES });
+  globalThis.TDM = Object.assign(globalThis.TDM || {}, { PALETTES, DEFAULT_PALETTE: 'deep', ROLES });
 })();

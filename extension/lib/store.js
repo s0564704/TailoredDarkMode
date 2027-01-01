@@ -4,13 +4,20 @@
 
   async function getSite(host) {
     const stored = await browser.storage.local.get(key(host));
-    return { ...emptySite(), ...stored[key(host)] };
+    const site = { ...emptySite(), ...stored[key(host)] };
+    if (site.mode === 'on') site.mode = 'force'; // its name until 0.1.0
+    return site;
   }
 
   async function saveSite(host, site) {
-    if (site.mode === 'auto' && !site.edits.length) await browser.storage.local.remove(key(host));
+    if (site.mode === 'auto' && !site.edits.length && !site.dimMedia) await browser.storage.local.remove(key(host));
     else await browser.storage.local.set({ [key(host)]: site });
   }
+
+  // Only until Firefox closes, so that visited hosts of undone changes do not stay on disk.
+  const historyKey = (host) => `history:${host}`;
+  const getHistory = async (host) => (await browser.storage.session.get(historyKey(host)))[historyKey(host)];
+  const saveHistory = (host, history) => browser.storage.session.set({ [historyKey(host)]: history });
 
   const BUILT_IN = Object.fromEntries(Object.entries(TDM.PALETTES)
     .map(([id, colors]) => [id, { name: `Onedark ${id}`, colors, builtIn: true }]));
@@ -46,16 +53,7 @@
     return { host: u.hostname || u.protocol, path: u.pathname };
   }
 
-  // One site can mix bright and dark areas, so the first path segment counts too.
-  // Kept for the browser session only, so visited hosts never end up on disk.
-  const verdictKey = (url) => {
-    const { host, path } = locate(url);
-    return `bright:${host}/${path.split('/')[1] || ''}`;
-  };
-  const getVerdict = async (url) => (await browser.storage.session.get(verdictKey(url)))[verdictKey(url)];
-  const saveVerdict = (url, bright) => browser.storage.session.set({ [verdictKey(url)]: bright });
-
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    store: { getSite, saveSite, getPalettes, addPalettes, removePalette, getPaletteName, savePaletteName, locate, getVerdict, saveVerdict },
+    store: { getSite, saveSite, getHistory, saveHistory, getPalettes, addPalettes, removePalette, getPaletteName, savePaletteName, locate },
   });
 })();

@@ -71,7 +71,8 @@
     return [...rgb, alpha];
   }
 
-  const isNeutral = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) <= 20;
+  const spread = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b);
+  const isNeutral = (c) => spread(c) <= 20;
   const lightness = ([r, g, b]) => (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
   const luminance = (c) => {
     const [r, g, b] = c.slice(0, 3).map((v) => {
@@ -96,12 +97,38 @@
     return c[3] === 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${+c[3].toFixed(3)})`;
   }
 
+  // Lightness of the page's own dark background while that theme is replaced, otherwise null.
+  let base = null;
+  let keepDark = false; // a dark page whose own dark colors stay
+  function usePage({ darkBase = null, dark = false } = {}) {
+    base = darkBase;
+    keepDark = dark && darkBase === null;
+  }
+  // Dark themes often use slate tones, which are a bit too blue to count as neutral.
+  const isSlate = (c) => spread(c) <= 45;
+
+  // Returns null for colors that are handled like on a bright page.
+  function convertDark(c, kind) {
+    const l = lightness(c);
+    const a = c[3];
+    if (kind === 'text') return l > 0.5 && a > 0.3 ? slot(l > 0.75 ? 'text' : 'muted', a) : null;
+    if (kind === 'border') return l < 0.6 && a > 0.35 ? slot(l < 0.3 ? 'border' : 'border-strong', a) : null;
+    if (kind === 'shadow') return l > 0.05 && l < 0.6 && a > 0.9 ? slot('border', a) : null;
+    if (l > 0.6 || a < 0.75) return null;
+    const above = l - base;
+    if (above < -0.015) return slot('sunken', a);
+    if (above <= 0.015) return slot('bg', a);
+    return slot(above <= 0.07 ? 'surface' : 'raised', a);
+  }
+
   function convert(token, kind) {
     const c = parse(token);
     if (!c || c[3] === 0) return token;
     const l = lightness(c);
     const a = c[3];
 
+    const replaced = base !== null && isSlate(c) && convertDark(c, kind);
+    if (replaced) return replaced;
     if (!isNeutral(c)) {
       if (kind === 'text' && luminance(c) < 0.22) {
         let light = 0.6;
@@ -116,10 +143,11 @@
       if (a < 1) return slot('text', Math.min(1, a + 0.12));
       return slot(l < 0.3 ? 'text' : 'muted');
     }
+    if (keepDark && l < 0.6) return token;
     if (kind === 'border') {
-      if (l < 0.3) return a <= 0.35 ? slot('text', a + 0.07) : slot('text', a);
-      if (a < 0.5) return token;
-      return slot(l > 0.75 ? 'border' : 'border-strong', a);
+      if (l < 0.3 && a <= 0.35) return slot('text', Math.min(0.2, a + 0.05));
+      if (a < 0.5 && l >= 0.3) return token;
+      return slot(l > 0.7 ? 'border' : 'border-strong', a);
     }
     if (kind === 'shadow') return l > 0.85 && a > 0.5 ? slot('border', a) : token;
     if (l < 0.3 && a <= 0.2) return slot('text', a + 0.07);
@@ -186,10 +214,11 @@
   function convertGradient(value) {
     if (!/gradient\(/.test(value)) return value;
     return outsideUrls(value, (v) => {
-      const lightBase = (v.match(COLOR) || []).some((t) => {
-        const c = parse(t);
-        return isLight(c) && c[3] > 0.9;
-      });
+      const opaque = (v.match(COLOR) || []).map(parse).filter((c) => c && c[3] > 0.9);
+      if (base !== null && opaque.length && opaque.every((c) => isSlate(c) && lightness(c) < 0.5)) {
+        return rewriteVars(v.replace(COLOR, (t) => convert(t, 'bg')), 'bg');
+      }
+      const lightBase = opaque.some(isLight);
       const stops = lightBase
         ? v.replace(COLOR, (t) => {
           const c = parse(t);
@@ -219,13 +248,14 @@
   function isColorful(value) {
     return (value.match(COLOR) || []).some((t) => {
       const c = parse(t);
-      return c && !isNeutral(c) && c[3] > 0.5 && lightness(c) <= 0.85;
+      if (!c || isNeutral(c) || (base !== null && isSlate(c) && lightness(c) < 0.5)) return false;
+      return c[3] > 0.5 && lightness(c) <= 0.85;
     });
   }
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
     color: {
-      KINDS, VARIANT, parse, isNeutral, lightness, luminance, contrast, convert,
+      KINDS, VARIANT, parse, isNeutral, lightness, luminance, contrast, convert, usePage,
       convertValue, convertGradient, convertTriple, mayHoldColor, isColorful,
     },
   });

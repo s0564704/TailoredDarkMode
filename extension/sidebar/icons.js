@@ -2,6 +2,7 @@ const ICONS = {
   pick: 'M4 4l7 17 2.5-7.5L21 11z',
   undo: 'M9 14L4 9l5-5M4 9h10a5.5 5.5 0 0 1 0 11h-3',
   redo: 'M15 14l5-5-5-5M20 9H10a5.5 5.5 0 0 0 0 11h3',
+  history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3.5 2',
   moveUp: 'M5 4h14M12 20V9M7.5 13.5L12 9l4.5 4.5',
   parent: 'M4 4h16v16H4zM9 9h6v6H9z',
   remove: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',

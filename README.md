@@ -8,9 +8,9 @@ Firefox extension. Bright pages get an automatic dark base; whatever it misses c
 
 ![A promo bar is removed and the top bar stays visible while scrolling](docs/shortcuts.gif)
 
-**Dim pictures that are still too bright.**
+**Dim all pictures and videos at once.**
 
-![The page turns dark, one picture is picked and all six get dimmed](docs/pictures.gif)
+![The page turns dark, then one switch dims all six pictures](docs/pictures.gif)
 
 **Make small fields bigger, add a border to a sidebar.**
 
@@ -29,7 +29,8 @@ Turn off other dark mode extensions and userscripts on the same pages.
 
 ## Use it
 
-- **Auto / On / Off** is stored per site. Auto darkens the page only when it is bright.
+- **Auto / Force / Off** is stored per site. Auto darkens only the bright parts of a page. Force puts your palette on
+  everything, also on pages that are already dark; strong colors such as colored buttons stay. Off changes nothing but your own edits.
 - **Pick element** (Alt+Shift+P): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
 - **Parent** selects the element around the picked one. Use it when something is hidden but its box stays, for example around embedded frames.
@@ -42,13 +43,17 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Border**: the buttons under the border color put a 1px line on all sides or on single ones. A color alone also draws a border if there is none.
 - **Size and position**, **Custom CSS** and **Selector and path** are folded away below.
 - **Custom CSS** takes any declarations. `@text`, `@surface` etc. are palette slots. Dark logo image: use Invert.
+- **Dim pictures and videos** (Alt+Shift+D) darkens all pictures, videos and canvases of a site, also in embedded frames.
+  The key works without the sidebar. It can be changed in Firefox under Add-ons → ⚙ → Manage Extension Shortcuts.
+- **Undo, Redo and the clock button** work on all changes of a site. The clock lists the last 50 steps; click one to go there.
+  The list stays until Firefox closes. Switching the palette is not part of it.
 - **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
 - **Export / Import** saves the edits of a site as JSON.
 
 ## Colors
 
 All palettes are the dark styles of [onedark.nvim](https://github.com/navarasu/onedark.nvim) by navarasu, used under the
-MIT license (`extension/lib/onedark-LICENSE.txt`). The default is its "dark" style.
+MIT license (`extension/lib/onedark-LICENSE.txt`). The default is its "deep" style.
 
 **Palette → Import file** reads palettes exported here and [Base16 scheme files](https://github.com/tinted-theming/schemes/tree/spec-0.11/base16)
 (`.yaml`, dark ones only), several at once. A link to such a file on GitHub works too. It is loaded once, so later
@@ -65,6 +70,7 @@ change the hex values and the name, and import it again.
 - `extension/lib/border.js`: borders per side
 - `extension/lib/size.js`: width and height shortcuts to CSS
 - `extension/lib/color.js`: which color becomes which slot
+- `extension/lib/history.js`: steps for undo and redo
 - `extension/lib/rules.js`: base CSS, site presets, edits to CSS
 - `extension/content/engine.js`: rewrites the page's stylesheets
 - `docs/demo`: records the GIFs above from a made-up page (needs `ffmpeg` and `uv`), for `dark`, `shortcuts`, `pictures` and `forms`:

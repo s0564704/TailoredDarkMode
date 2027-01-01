@@ -1,4 +1,4 @@
-const { presets, border, size, rules, store, paletteFile } = TDM;
+const { presets, border, size, rules, store, paletteFile, history } = TDM;
 const $ = (id) => document.getElementById(id);
 
 const MAIN_COLORS = { 'background-color': 'Background', color: 'Text', 'border-color': 'Border' };
@@ -45,22 +45,21 @@ let picked = null; // { single, similar, computed, hint, frameId }
 let carried = null; // edit whose changes move to the next selected element
 let trail = []; // frame ids of the elements picked before
 let picking = false;
-let undoStack = [];
-let redoStack = [];
+let steps = null; // history of this site, see lib/history.js
+let loads = 0;
 
 const hasChanges = (e) => Object.keys(e.props).length > 0 || !!e.css.trim();
 const isSaved = () => site.edits.some((e) => e.id === edit?.id);
 const send = (message, options) => browser.tabs.sendMessage(tab.id, message, options).catch(() => undefined);
 
-async function save(change) {
+async function save(change, label) {
   const before = structuredClone(site);
   change();
   // Changes to an element without any values yet are not part of the site, so there is nothing to undo.
   if (JSON.stringify(before) !== JSON.stringify(site)) {
-    undoStack.push(before);
-    redoStack = [];
+    steps = history.push(steps, site, label ? { label, detail: edit?.selector } : history.name(before, site));
   }
-  await store.saveSite(place.host, site);
+  await Promise.all([store.saveSite(place.host, site), store.saveHistory(place.host, steps)]);
   renderSite();
 }
 
@@ -396,12 +395,34 @@ function editRow(e) {
 
 function renderSite() {
   $('host').textContent = place?.host || 'This page cannot be edited';
-  for (const el of document.querySelectorAll('[name="mode"], #pick, #export, #import')) el.disabled = !place;
+  for (const el of document.querySelectorAll('[name="mode"], #dim-media, #pick, #export, #import')) el.disabled = !place;
   for (const radio of document.querySelectorAll('[name="mode"]')) radio.checked = radio.value === site?.mode;
-  $('undo').disabled = !undoStack.length;
-  $('redo').disabled = !redoStack.length;
+  $('dim-media').checked = !!site?.dimMedia;
+  renderOwnDark();
+  $('undo').disabled = !steps?.index;
+  $('redo').disabled = !steps || steps.index === steps.entries.length - 1;
+  renderHistory();
   $('edits').replaceChildren(...(site?.edits || []).map(editRow));
   $('empty').hidden = !site || site.edits.length > 0;
+}
+
+function renderHistory() {
+  const hadFocus = $('history').contains(document.activeElement);
+  $('show-history').disabled = !steps;
+  $('history').replaceChildren(...(steps?.entries || []).map(({ label, detail }, i) => {
+    const button = element('button', { title: [label, detail].filter(Boolean).join('  ') },
+      element('span', { textContent: label }), element('code', { textContent: detail || '' }));
+    if (i === steps.index) button.setAttribute('aria-current', 'step');
+    button.classList.toggle('undone', i > steps.index);
+    button.addEventListener('click', () => travel(i));
+    return element('li', {}, button);
+  }).reverse());
+  if (hadFocus) $('history').querySelector('[aria-current]')?.focus();
+}
+
+async function renderOwnDark() {
+  const isDark = place && site?.mode === 'auto' && await send({ type: 'is-dark' }, { frameId: 0 });
+  $('own-dark').hidden = !isDark || site?.mode !== 'auto';
 }
 
 const swatch = (value) => {
@@ -440,12 +461,18 @@ async function loadTab(force) {
   if (picking && tab?.id !== next?.id) setPicking(false);
   tab = next;
   place = nextPlace;
-  if (sameSite && !force) return;
-  site = place && await store.getSite(place.host);
+  if (sameSite && !force) {
+    renderOwnDark();
+    return;
+  }
+  const load = ++loads;
+  const host = place?.host;
+  const [nextSite, saved] = place ? await Promise.all([store.getSite(host), store.getHistory(host)]) : [null];
+  if (load !== loads) return; // Another tab was chosen in the meantime.
+  site = nextSite;
+  steps = site && history.restore(saved, site);
   edit = null;
   picked = null;
-  undoStack = [];
-  redoStack = [];
   renderSite();
   renderEditor();
 }
@@ -485,14 +512,16 @@ function dropCarried() {
   edit = presets.merge(target, from);
   save(() => {
     site.edits = [...site.edits.filter((e) => e.id !== from.id && e.id !== target.id), edit];
-  });
+  }, 'Moved to parent');
   $('status').textContent = 'Changes moved to the element around it.';
 }
 
 browser.runtime.onMessage.addListener((message, sender) => {
+  if (message.type === 'site-changed' && message.host === place?.host) adoptChange();
   if (!place || sender.tab?.id !== tab?.id) return;
   if (message.type === 'picked') onPicked(message.info, sender.frameId);
   if (message.type === 'pick-cancelled') setPicking(false);
+  if (message.type === 'judged') renderOwnDark();
 });
 
 function useSelector(selector) {
@@ -575,6 +604,10 @@ $('palette-delete').addEventListener('click', async () => {
 for (const radio of document.querySelectorAll('[name="mode"]')) {
   radio.addEventListener('change', () => save(() => { site.mode = radio.value; }));
 }
+$('dim-media').addEventListener('change', () => save(() => {
+  if ($('dim-media').checked) site.dimMedia = true;
+  else delete site.dimMedia;
+}));
 $('pick').addEventListener('click', () => setPicking(!picking));
 document.addEventListener('keydown', (e) => {
   if (!picking || !['Escape', 'ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) return;
@@ -585,18 +618,34 @@ document.addEventListener('keydown', (e) => {
 $('sizes').append(...size.AXES.map(sizeField));
 $('choices').addEventListener('keydown', onChoicesKey);
 window.addEventListener('resize', () => $('choices').hidePopover());
-async function timeTravel(from, to) {
-  if (!from.length) return;
-  to.push(site);
-  site = from.pop();
-  await store.saveSite(place.host, site);
+// The shortcut works without the sidebar, so an open one has to catch up.
+async function adoptChange() {
+  const { host } = place;
+  const next = await store.getSite(host);
+  if (host !== place?.host) return;
+  site = next;
+  steps = history.restore(steps, site);
+  edit = site.edits.find((e) => e.id === edit?.id) || (picked && edit);
+  renderSite();
+  await store.saveHistory(host, steps);
+}
+
+async function travel(index) {
+  steps = history.go(steps, index);
+  site = history.current(steps);
   const draft = picked && edit && { ...edit, props: {}, css: '' };
   edit = site.edits.find((e) => e.id === edit?.id) || draft;
   renderSite();
   renderEditor();
+  await Promise.all([store.saveSite(place.host, site), store.saveHistory(place.host, steps)]);
 }
-$('undo').addEventListener('click', () => timeTravel(undoStack, redoStack));
-$('redo').addEventListener('click', () => timeTravel(redoStack, undoStack));
+$('undo').addEventListener('click', () => travel(steps.index - 1));
+$('redo').addEventListener('click', () => travel(steps.index + 1));
+$('show-history').addEventListener('click', () => {
+  const show = $('history').hidden;
+  $('history').hidden = !show;
+  $('show-history').setAttribute('aria-expanded', show);
+});
 $('selector').addEventListener('change', () => useSelector($('selector').value.trim()));
 $('use-single').addEventListener('click', () => useSelector(picked.single));
 $('use-similar').addEventListener('click', () => useSelector(picked.similar));

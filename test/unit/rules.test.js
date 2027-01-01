@@ -76,3 +76,8 @@ test('an edit can reach inside without beating edits on the children', () => {
   assert.equal(R.sanitizeEdits([{ ...edit, inside: 'all' }])[0].inside, 'all');
   assert.ok(!('inside' in R.sanitizeEdits([{ ...edit, inside: 'x' }])[0]));
 });
+
+test('dimmed media works with the base off and gives way to single edits', () => {
+  const css = R.buildCss({ palette: PALETTES.dark, active: false, host: 'x', path: '/', dimMedia: true, edits: [{ selector: 'img', props: { filter: 'none' } }] });
+  assert.match(css, /:where\(img, video, [^{]*\) \{ filter: brightness\(0\.6\) !important; \}[\s\S]*\nimg \{\n {2}filter: none/);
+});

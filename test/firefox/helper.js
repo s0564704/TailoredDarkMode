@@ -88,6 +88,21 @@ export async function launch({ pages, css = {}, headers = () => ({}), host = 'lo
       }
       await driver.switchTo().window(editorTab);
     },
+    // Runs a keyboard command of the extension on the page, as Firefox does when its key is pressed.
+    shortcut: async (name) => {
+      await api.page();
+      await driver.setContext(firefox.Context.CHROME);
+      try {
+        await driver.executeScript(`
+          const tab = gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.startsWith(arguments[1]));
+          gBrowser.selectedTab = tab;
+          const key = [...document.querySelectorAll('keyset[id^="ext-keyset-id"] key')].find((k) => k.id.endsWith(arguments[0]) || k.getAttribute('key') === 'D');
+          if (!key) throw new Error('no key: ' + document.querySelectorAll('keyset[id^="ext-keyset-id"] key').length);
+          key.doCommand();`, name, api.url(''));
+      } finally {
+        await driver.setContext(firefox.Context.CONTENT);
+      }
+    },
     setMode: async (mode) => {
       await api.editor();
       await driver.executeScript('document.querySelector(`[name=mode][value=${arguments[0]}]`).click()', mode);
@@ -101,4 +116,4 @@ export async function launch({ pages, css = {}, headers = () => ({}), host = 'lo
   return api;
 }
 
-export const DARK = { bg: 'rgb(40, 44, 52)', surface: 'rgb(49, 53, 63)', sunken: 'rgb(33, 37, 43)', text: 'rgb(171, 178, 191)', muted: 'rgb(132, 139, 152)' };
+export const DARK = { bg: 'rgb(26, 33, 46)', surface: 'rgb(33, 40, 59)', sunken: 'rgb(20, 27, 36)', text: 'rgb(147, 164, 195)', muted: 'rgb(108, 125, 156)' };

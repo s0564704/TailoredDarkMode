@@ -105,13 +105,13 @@ test('a picked color applies to all similar elements and beats inline !important
   await b.until(() => run("return document.getElementById('count').textContent"), '2 matches on this page');
   await run("document.querySelector('[data-prop=color] .choice').click()");
   const dot = (value) => run(`return getComputedStyle(document.querySelector('#choices [data-value="' + arguments[0] + '"] .dot')).backgroundImage`, value);
-  assert.match(await dot('@success'), /rgb\(152, 195, 121\)/);
+  assert.match(await dot('@success'), /rgb\(139, 205, 91\)/);
   await shot('choices');
   await b.driver.actions().sendKeys('s', 's', 's', Key.ENTER).perform();
   await b.until(() => run("return document.querySelector('[data-prop=color] .choice').dataset.value"), '@success');
   await b.page();
-  await b.until(() => b.css('#first', 'color'), 'rgb(152, 195, 121)');
-  await b.until(() => b.css('#second', 'color'), 'rgb(152, 195, 121)');
+  await b.until(() => b.css('#first', 'color'), 'rgb(139, 205, 91)');
+  await b.until(() => b.css('#second', 'color'), 'rgb(139, 205, 91)');
 });
 
 test('layout values, roles and free CSS apply', async () => {
@@ -123,7 +123,7 @@ test('layout values, roles and free CSS apply', async () => {
     const c = document.getElementById('css'); c.value = 'letter-spacing: 3px; color: @danger'; c.dispatchEvent(new Event('change'))`);
   await shot('editor');
   await b.page();
-  for (const [p, v] of [['background-color', DARK.surface], ['position', 'sticky'], ['top', '5px'], ['z-index', '7'], ['letter-spacing', '3px'], ['color', 'rgb(232, 102, 113)']]) {
+  for (const [p, v] of [['background-color', DARK.surface], ['position', 'sticky'], ['top', '5px'], ['z-index', '7'], ['letter-spacing', '3px'], ['color', 'rgb(246, 88, 102)']]) {
     await b.until(() => b.css('#second', p), v);
   }
   await shot('page');
@@ -157,11 +157,11 @@ test('edits survive a reload, work with the base off and follow the palette', as
   await b.until(() => b.css('body', 'background-color'), 'rgb(255, 255, 255)');
   await b.until(() => b.css('#second', 'background-color'), DARK.surface);
   await b.editor();
-  await run("document.querySelector('#palettes [value=deep]').click()");
+  await run("document.querySelector('#palettes [value=dark]').click()");
   await b.page();
-  await b.until(() => b.css('#second', 'background-color'), 'rgb(33, 40, 59)');
+  await b.until(() => b.css('#second', 'background-color'), 'rgb(49, 53, 63)');
   await b.setMode('auto');
-  await b.until(() => b.css('body', 'background-color'), 'rgb(26, 33, 46)');
+  await b.until(() => b.css('body', 'background-color'), 'rgb(40, 44, 52)');
 });
 
 test('an imported palette is applied, survives a reload and can be deleted', async () => {
@@ -315,7 +315,7 @@ test('a border goes on one side of a navbar that has only generated classes', as
   assert.equal(await run("return document.querySelector('#edits li:last-child strong').textContent"), 'border right');
   await b.until(widths, '0 0px 1px 0px 0px');
   assert.equal(await b.css(nav, 'border-right-style'), 'solid');
-  assert.equal(await b.css(nav, 'border-right-color'), 'rgb(59, 63, 76)');
+  assert.equal(await b.css(nav, 'border-right-color'), 'rgb(42, 50, 74)');
   await press('right', 'false');
   await b.until(widths, '0 0px');
 
@@ -474,7 +474,7 @@ test('changes apply to children, move to the parent and come back with undo', as
   await b.open('/family');
   const color = (selector) => () => b.css(selector, 'background-color');
   const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
-  const [green, red, none] = ['rgb(152, 195, 121)', 'rgb(232, 102, 113)', 'rgba(0, 0, 0, 0)'];
+  const [green, red, none] = ['rgb(139, 205, 91)', 'rgb(246, 88, 102)', 'rgba(0, 0, 0, 0)'];
   const sees = async (expected) => {
     await b.page();
     for (const [selector, value] of Object.entries(expected)) await b.until(color(selector), value);
@@ -532,4 +532,36 @@ test('long selectors are cut off instead of widening the sidebar', async () => {
   assert.equal(await overflow(), 0);
   await b.driver.switchTo().defaultContent();
   await run("document.getElementById('narrow').remove()");
+});
+
+test('the history lists every step, jumps to any of them and survives a reopened sidebar', async () => {
+  await b.open('/family');
+  await pick(...await center('.leaf'));
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const labels = () => run("return [...document.querySelectorAll('#history span')].slice(0, 3).map((s) => s.textContent).join('|')");
+  const sees = async (opacity, position) => {
+    await b.page();
+    await b.until(() => b.css('.leaf', 'opacity'), opacity);
+    await b.until(() => b.css('.leaf', 'position'), position);
+    await b.editor();
+  };
+  await click('#show-history');
+  await click('[data-preset=dim]');
+  await b.until(labels, /^dimmed/);
+  await click('[data-preset=stick]');
+  await b.until(labels, /^sticky\|dimmed/);
+  await sees('0.5', 'sticky');
+  await run("document.documentElement.style.width = '330px'");
+  await shot('history');
+  await run("document.documentElement.style.width = ''");
+  await click('#history li:nth-child(3) button');
+  await sees('1', 'static');
+  await run('location.reload()');
+  await b.until(() => run("return !!document.querySelector('[name=mode]:checked')"), true);
+  await b.until(labels, /^sticky\|dimmed/);
+  await click('#redo');
+  await sees('0.5', 'static');
+  await click('#history li:first-child button');
+  await sees('0.5', 'sticky');
+  assert.equal(await run("return document.getElementById('redo').disabled"), true);
 });

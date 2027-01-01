@@ -45,6 +45,20 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin
 #pick { width: 100%; }
 #pick kbd { margin-left: auto; font: 11px system-ui, sans-serif; opacity: .75; }
 #pick.picking { background: var(--tint); color: var(--tdm-text); border-color: var(--tdm-accent); }
+#show-history[aria-expanded="true"] { background: var(--tint); border-color: var(--tdm-accent); }
+#history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 230px; overflow-y: auto; list-style: none; margin: 0; padding: 4px; background: var(--tdm-sunken); border-radius: 8px; }
+#history[hidden] { display: none; }
+#history button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 5px 8px; text-align: left; background: none; border: 1px solid transparent; }
+#history button:hover { background: var(--tdm-surface); }
+#history span { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#history span::first-letter { text-transform: uppercase; }
+#history code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--tdm-muted); font-size: 11px; }
+#history .undone { opacity: .5; }
+#history [aria-current] { background: var(--tint); border-color: var(--tdm-accent); }
+#media { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; padding: 8px 10px; background: var(--tdm-surface); border-radius: 8px; cursor: pointer; }
+#media span { flex: 1; }
+#media kbd { font: 11px system-ui, sans-serif; color: var(--tdm-muted); }
+#own-dark { color: var(--tdm-muted); font-size: 12px; }
 #status { padding: 7px 10px; background: var(--tdm-surface); border-radius: 6px; }
 #status:empty { display: none; }
 section { margin-bottom: 20px; }

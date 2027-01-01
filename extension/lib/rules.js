@@ -1,6 +1,7 @@
 (() => {
   // Extension CSS has the "user" origin: without !important the page wins, with it we win.
   const BASE_CSS = `
+html[data-tdm-still], html[data-tdm-still] *, html[data-tdm-still] ::before, html[data-tdm-still] ::after { transition: none !important; }
 html[data-tdm] { color-scheme: dark !important; }
 html[data-tdm="top"] { background-color: var(--tdm-bg); }
 html[data-tdm] { color: var(--tdm-text); }
@@ -32,6 +33,11 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
 }
 `,
   };
+
+  // No weight, so edits on single pictures win. Opacity would reveal pictures that the page hides.
+  // Embedded players are dimmed inside their own frame.
+  const MEDIA = ['img', 'video', 'canvas', 'image', 'input[type="image" i]', 'object[type^="image" i]', 'embed[type^="image" i]', '[style*="url("]:empty'];
+  const MEDIA_CSS = `:where(${MEDIA.join(', ')}) { filter: brightness(0.6) !important; }\n`;
 
   const unsafe = (text) => /[{}]|\/\*|<\//.test(text);
 
@@ -73,8 +79,8 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
   const paletteCss = (palette) =>
     `:root, ::backdrop {\n${Object.entries(palette).map(([k, v]) => `  --tdm-${k}: ${v};`).join('\n')}\n}\n`;
 
-  function buildCss({ palette, active, host, path, edits }) {
-    const own = edits.filter((e) => matchesPath(e.path, path)).map(editToCss).join('');
+  function buildCss({ palette, active, host, path, edits, dimMedia }) {
+    const own = (dimMedia ? MEDIA_CSS : '') + edits.filter((e) => matchesPath(e.path, path)).map(editToCss).join('');
     if (!active && !own) return '';
     return paletteCss(palette) + (active ? BASE_CSS + (PRESETS[host] || '') : '') + own;
   }

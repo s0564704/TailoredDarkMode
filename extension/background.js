@@ -5,22 +5,16 @@ const send = (tabId, message) => browser.tabs.sendMessage(tabId, message).catch(
 const handlers = {
   async state(_, { tab }) {
     const { host, path } = store.locate(tab.url);
-    const [site, name, palettes, bright] = await Promise.all([
-      store.getSite(host), store.getPaletteName(), store.getPalettes(), store.getVerdict(tab.url),
+    const [site, name, palettes] = await Promise.all([
+      store.getSite(host), store.getPaletteName(), store.getPalettes(),
     ]);
-    return { ...site, host, path, palette: palettes[name].colors, bright };
+    return { ...site, host, path, palette: palettes[name].colors };
   },
 
   async css({ insert, remove }, { tab, frameId }) {
     const target = { tabId: tab.id, frameIds: [frameId] };
     if (insert) await browser.scripting.insertCSS({ target, css: insert, origin: 'USER' });
     if (remove) await browser.scripting.removeCSS({ target, css: remove, origin: 'USER' });
-  },
-
-  async verdict({ bright }, { tab }) {
-    if (await store.getVerdict(tab.url) === bright) return;
-    await store.saveVerdict(tab.url, bright);
-    await send(tab.id, { type: 'refresh' });
   },
 
   // No cookies: the copy ends up readable for the page, so it must not hold personal content.
@@ -74,7 +68,16 @@ browser.tabs.onUpdated.addListener((tabId, { url }) => {
 
 browser.action.onClicked.addListener(() => browser.sidebarAction.toggle());
 
+async function toggleMedia(tab) {
+  if (!/^(?:https?|file):/.test(tab.url || '')) return;
+  const { host } = store.locate(tab.url);
+  const { dimMedia, ...site } = await store.getSite(host);
+  await store.saveSite(host, dimMedia ? site : { ...site, dimMedia: true });
+  await browser.runtime.sendMessage({ type: 'site-changed', host }).catch(() => {}); // The sidebar may be closed.
+}
+
 browser.commands.onCommand.addListener((command, tab) => {
+  if (command === 'dim-media') toggleMedia(tab);
   if (command !== 'pick') return;
   browser.sidebarAction.open();
   send(tab.id, { type: 'pick' });

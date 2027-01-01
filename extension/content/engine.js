@@ -18,6 +18,8 @@
   let active = false;
   let palette = null;
   let frameKind = 'top';
+  let darkBase = null;
+  let dark = false;
   let scheduled = false;
   let observer = null;
   let roots = new Set();
@@ -317,7 +319,8 @@
 
   function start(options) {
     if (active) return;
-    ({ palette, frameKind } = options);
+    ({ palette, frameKind, darkBase, dark } = options);
+    color.usePage({ darkBase, dark });
     active = true;
     observer = new MutationObserver(onMutations);
     mark();
@@ -344,11 +347,15 @@
   // Undo and redo happen in one task, so nothing is painted in between.
   function whilePaused(fn) {
     if (!active) return fn();
+    const html = document.documentElement;
+    html.setAttribute('data-tdm-still', '');
     stop();
     try {
       return fn();
     } finally {
-      start({ palette, frameKind });
+      start({ palette, frameKind, darkBase, dark });
+      void html.offsetWidth; // Settles the styles before transitions are allowed again.
+      html.removeAttribute('data-tdm-still');
     }
   }
 

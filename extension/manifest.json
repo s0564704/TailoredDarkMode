@@ -37,6 +37,10 @@
     "open_at_install": false
   },
   "commands": {
+    "dim-media": {
+      "suggested_key": { "default": "Alt+Shift+D" },
+      "description": "Dim pictures and videos on this site"
+    },
     "pick": {
       "suggested_key": { "default": "Alt+Shift+P" },
       "description": "Pick an element"

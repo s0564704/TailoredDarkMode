@@ -76,3 +76,49 @@ test('every palette keeps text readable on its backgrounds', () => {
     }
   }
 });
+
+test('replaces the dark colors of a page relative to its background, only when asked to', () => {
+  assert.equal(C.convert('#0d1117', 'bg'), '#0d1117');
+  try {
+    C.usePage({ darkBase: C.lightness(C.parse('#0d1117')) });
+    const bg = (c) => C.convert(c, 'bg');
+    assert.deepEqual(['#010409', '#0d1117', '#151b23', '#2a313c'].map(bg),
+      ['sunken', 'bg', 'surface', 'raised'].map((s) => `var(--tdm-${s})`));
+    C.usePage({ darkBase: C.lightness(C.parse('#0f172a')) });
+    assert.deepEqual(['#0f172a', '#1e293b'].map(bg), ['var(--tdm-bg)', 'var(--tdm-surface)']);
+    assert.equal(C.convert('#f0f6fc', 'text'), 'var(--tdm-text)');
+    assert.equal(C.convert('#94a3b8', 'text'), 'var(--tdm-muted)');
+    assert.equal(C.convert('#334155', 'border'), 'var(--tdm-border)');
+    for (const kept of ['#238636', 'rgba(0, 0, 0, 0.6)']) assert.equal(bg(kept), kept);
+    assert.equal(C.convert('#58a6ff', 'text'), '#58a6ff');
+    assert.equal(C.convertGradient('linear-gradient(#0f172a, #1e293b)'), 'linear-gradient(var(--tdm-bg), var(--tdm-surface))');
+    assert.ok(!C.isColorful('#0f172a'));
+    assert.equal(bg('#fff'), 'var(--tdm-bg)');
+  } finally {
+    C.usePage();
+  }
+  assert.equal(C.convert('#0d1117', 'bg'), '#0d1117');
+});
+
+test('borders never get brighter than the strong border color', () => {
+  const border = (c) => C.convert(c, 'border');
+  assert.deepEqual(['#000', '#333', '#999', '#ccc', '#eee'].map(border),
+    ['border-strong', 'border-strong', 'border-strong', 'border', 'border'].map((s) => `var(--tdm-${s})`));
+  assert.equal(border('rgba(0, 0, 0, .1)'), 'color-mix(in srgb, var(--tdm-text) 15%, transparent)');
+  assert.equal(border('rgba(0, 0, 0, .3)'), 'color-mix(in srgb, var(--tdm-text) 20%, transparent)');
+});
+
+test('a dark page keeps its own dark lines and areas, bright parts are still converted', () => {
+  try {
+    C.usePage({ dark: true });
+    for (const kept of ['#30363d', '#555', 'rgba(0, 0, 0, .2)']) {
+      assert.equal(C.convert(kept, 'border'), kept);
+      assert.equal(C.convert(kept, 'bg'), kept);
+    }
+    assert.equal(C.convert('#eee', 'border'), 'var(--tdm-border)');
+    assert.equal(C.convert('#fff', 'bg'), 'var(--tdm-bg)');
+    assert.equal(C.convert('#222', 'text'), 'var(--tdm-text)');
+  } finally {
+    C.usePage();
+  }
+});
