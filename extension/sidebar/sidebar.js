@@ -214,7 +214,7 @@ function renderEditor() {
   $('selector').value = edit.selector;
   $('path').value = edit.path;
   $('css').value = edit.css;
-  $('use-single').disabled = $('use-similar').disabled = !picked;
+  for (const id of ['use-single', 'use-similar', 'use-parent']) $(id).disabled = !picked;
   if (Object.keys(edit.props).some((p) => p in LAYOUT_PROPS)) $('layout-box').open = true;
   renderProps();
   renderCount();
@@ -291,7 +291,7 @@ function onPicked(info, frameId) {
   picked = { ...info, frameId };
   edit = site.edits.find((e) => e.selector === info.single)
     || site.edits.find((e) => e.selector === info.similar)
-    || { id: crypto.randomUUID(), selector: info.similar, path: '', enabled: true, props: {}, css: '' };
+    || { id: crypto.randomUUID(), selector: /[.[#]/.test(info.similar) ? info.similar : info.single, path: '', enabled: true, props: {}, css: '' };
   renderEditor();
   renderSite();
 }
@@ -402,6 +402,11 @@ $('undo').addEventListener('click', async () => {
 $('selector').addEventListener('change', () => useSelector($('selector').value.trim()));
 $('use-single').addEventListener('click', () => useSelector(picked.single));
 $('use-similar').addEventListener('click', () => useSelector(picked.similar));
+$('use-parent').addEventListener('click', async () => {
+  const { frameId } = picked;
+  const found = await send({ type: 'pick-parent' }, { frameId });
+  if (found === false && frameId) send({ type: 'pick-frame', frameId });
+});
 $('path').addEventListener('change', () => changeEdit((e) => { e.path = $('path').value.trim(); }));
 $('this-path').addEventListener('click', () => changeEdit((e) => { e.path = place.path; }).then(renderEditor));
 $('css').addEventListener('change', () => changeEdit((e) => { e.css = $('css').value; }));

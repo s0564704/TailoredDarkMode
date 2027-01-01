@@ -20,6 +20,7 @@ button.primary { flex: 1; background: var(--tdm-accent); color: var(--tdm-sunken
 :focus-visible { outline: 2px solid var(--tdm-accent); outline-offset: 1px; }
 ::placeholder { color: var(--tdm-muted); opacity: 1; }
 .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.row:has(> #count) { flex-wrap: wrap; }
 .stack { display: block; margin-top: 6px; }
 .stack > span:first-child { display: block; margin-bottom: 3px; color: var(--tdm-muted); font-size: 12px; }
 .field { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
@@ -35,7 +36,7 @@ button.primary { flex: 1; background: var(--tdm-accent); color: var(--tdm-sunken
 #status:empty { display: none; }
 .credit { margin: 4px 0 0; color: var(--tdm-muted); font-size: 11px; }
 .credit a { color: var(--tdm-accent); }
-#count { color: var(--tdm-muted); font-size: 12px; }
+#count { flex-basis: 100%; color: var(--tdm-muted); font-size: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .prop { display: grid; grid-template-columns: 86px 1fr 24px; gap: 6px; align-items: center; margin-top: 5px; }
 .prop.set > span { color: var(--tdm-accent); }

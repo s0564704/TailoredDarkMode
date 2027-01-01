@@ -25,6 +25,11 @@ before(async () => {
         <div id="host"></div><iframe src="/inner" width="300" height="80"></iframe>
         <script>document.getElementById('host').attachShadow({mode:'closed'}).innerHTML='<div class="inside" style="height:40px">shadow</div>'</script>`,
       '/inner': '<body style="margin:0"><div class="framed" style="height:60px">framed</div>',
+      '/hide': `<style>div{height:40px}.tile--raised{color:red}</style><p>${'text '.repeat(60)}</p>
+        <div class="tile" id="tile" onmouseover="this.classList.add('tile--raised')" onmouseout="this.classList.remove('tile--raised')">tile</div>
+        <section id="embed"><iframe class="advert" src="/inner" width="300" height="80"></iframe></section>
+        <svg class="logo" width="40" height="40"><path d="M0 0h40v40H0z"/></svg>
+        <div class="css-1x2y3z" id="generated1x2y3z">no stable name</div><div>other</div>`,
       '/other': '<div class="css-1x2y3z-DivCard">other</div>',
     },
   });
@@ -186,4 +191,38 @@ test('picks inside shadow DOM and iframes, and arrow up selects the parent', asy
   assert.equal(await value('selector'), 'div.framed');
   await pick(...await center('#go'), [Key.ARROW_UP]);
   assert.equal(await value('selector'), 'div[class*="-DivCard"]');
+});
+
+test('hiding works for hover classes, icons, embedded frames and elements without a stable name', async () => {
+  await b.open('/hide');
+  const hide = () => setSelect('display', 'none');
+  const display = (selector) => () => b.css(selector, 'display');
+
+  await pick(...await center('#tile'));
+  assert.equal(await value('selector'), 'div.tile');
+  await hide();
+  await b.page();
+  await b.until(display('#tile'), 'none');
+
+  await pick(...await center('.logo'));
+  assert.equal(await value('selector'), 'svg.logo');
+  await hide();
+  await b.page();
+  await b.until(display('.logo'), 'none');
+
+  await pick(...await center('.css-1x2y3z'));
+  await hide();
+  await b.page();
+  await b.until(display('.css-1x2y3z'), 'none');
+  assert.equal(await run("return getComputedStyle(document.body.lastElementChild).display"), 'block');
+
+  await pick(...await center('.advert'));
+  assert.equal(await value('selector'), 'div.framed');
+  for (const expected of ['body', 'iframe.advert']) {
+    await run("document.getElementById('use-parent').click()");
+    await b.until(() => value('selector'), expected);
+  }
+  await hide();
+  await b.page();
+  await b.until(display('.advert'), 'none');
 });

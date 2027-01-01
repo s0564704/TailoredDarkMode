@@ -8,7 +8,11 @@
   ];
   const BLOCKED = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick', 'contextmenu', 'touchstart', 'touchend', 'submit'];
 
+  // Pages must not react to hovering either, or temporary hover classes end up in the selector.
+  const HOVER = ['mouseover', 'mouseenter', 'mouseleave', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'pointermove'];
+
   let picking = false;
+  let lastPicked = null;
   let current = null;
   let descent = [];
   let overlay = null;
@@ -58,6 +62,13 @@
     return el;
   }
 
+  // Shapes inside an icon are rarely what is meant; arrow down still reaches them.
+  function wholeIcon(el) {
+    let icon = el;
+    while (icon?.ownerSVGElement) icon = icon.ownerSVGElement;
+    return icon;
+  }
+
   const parentOf = (el) => el.parentElement || el.getRootNode().host || null;
 
   function select(el) {
@@ -67,12 +78,14 @@
   }
 
   function onMove(e) {
-    const el = elementAt(e.clientX, e.clientY);
+    e.stopImmediatePropagation();
+    const el = wholeIcon(elementAt(e.clientX, e.clientY));
     descent = [];
     select(el && el.localName !== 'iframe' ? el : null);
   }
 
   function onLeave(e) {
+    e.stopImmediatePropagation();
     if (!e.relatedTarget) select(null);
   }
 
@@ -81,9 +94,11 @@
     e.stopImmediatePropagation();
   }
 
+  const stopEvent = (e) => e.stopImmediatePropagation();
+
   function onClick(e) {
     block(e);
-    if (!current) select(elementAt(e.clientX, e.clientY));
+    if (!current) select(wholeIcon(elementAt(e.clientX, e.clientY)));
     if (current) finish(current);
   }
 
@@ -119,8 +134,36 @@
 
   function finish(el) {
     const info = describe(el);
+    lastPicked = el;
     stop();
     browser.runtime.sendMessage({ type: 'picked', info }).catch(() => {});
+  }
+
+  function flash(el) {
+    const marker = createOverlay();
+    marker.show(el);
+    setTimeout(marker.remove, 1200);
+  }
+
+  function pickAgain(el) {
+    finish(el);
+    flash(el);
+  }
+
+  // false = this frame ends here, the parent has to be looked up in the frame around it
+  function pickParent() {
+    const parent = lastPicked && parentOf(lastPicked);
+    if (!parent || (window !== window.top && parent === document.documentElement)) return false;
+    pickAgain(parent);
+    return true;
+  }
+
+  function pickFrame(frameId) {
+    for (const root of selector.deepRoots(document)) {
+      for (const frame of root.querySelectorAll('iframe, frame')) {
+        if (browser.runtime.getFrameId(frame) === frameId) pickAgain(frame);
+      }
+    }
   }
 
   function toggleListeners(method) {
@@ -128,6 +171,7 @@
     window[method]('mouseout', onLeave, true);
     window[method]('click', onClick, true);
     window[method]('keydown', onKey, true);
+    for (const type of HOVER) window[method](type, stopEvent, true);
     for (const type of BLOCKED) window[method](type, block, { capture: true, passive: false });
   }
 
@@ -156,5 +200,5 @@
     }
   }
 
-  TDM.picker = { start, stop, key, count };
+  TDM.picker = { start, stop, key, count, pickParent, pickFrame };
 })();

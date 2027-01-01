@@ -18,6 +18,7 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Auto / On / Off** is stored per site. Auto darkens the page only when it is bright.
 - **Pick element** (Alt+Shift+P): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
+- **Parent** selects the element around the picked one. Use it when something is hidden but its box stays, for example around embedded frames.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
 - **More CSS** takes any declarations. `@text`, `@surface` etc. are palette slots. Dark logo image: `filter: invert(1) hue-rotate(180deg)`.
 - **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
