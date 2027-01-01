@@ -19,7 +19,7 @@ function serve(routes, headers = {}) {
   return new Promise((done) => server.listen(0, () => done(server)));
 }
 
-export async function launch({ pages, css = {}, headers = () => ({}) }) {
+export async function launch({ pages, css = {}, headers = () => ({}), host = 'localhost' }) {
   const dir = mkdtempSync(join(tmpdir(), 'tdm-'));
   const xpi = join(dir, 'extension.xpi');
   execFileSync('python3', ['-m', 'zipfile', '-c', xpi, ...['manifest.json', 'background.js', 'lib', 'content', 'sidebar', 'icons'].map((f) => resolve('extension', f))]);
@@ -30,7 +30,8 @@ export async function launch({ pages, css = {}, headers = () => ({}) }) {
     headers(cdnUrl),
   );
   const options = new firefox.Options().addArguments('-headless', '--width=1200', '--height=900')
-    .setPreference('extensions.webextensions.uuids', JSON.stringify({ 'tailored-dark-mode@local': UUID }));
+    .setPreference('extensions.webextensions.uuids', JSON.stringify({ 'tailored-dark-mode@local': UUID }))
+    .setPreference('network.dns.localDomains', host);
   const closeServers = () => {
     for (const server of [site, cdn]) {
       server.close();
@@ -50,7 +51,7 @@ export async function launch({ pages, css = {}, headers = () => ({}) }) {
 
   const api = {
     driver,
-    url: (path) => `http://localhost:${site.address().port}${path}`,
+    url: (path) => `http://${host}:${site.address().port}${path}`,
     open: async (path) => {
       await driver.switchTo().window(pageTab);
       await driver.get(api.url(path));

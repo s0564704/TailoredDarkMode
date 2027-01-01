@@ -1,0 +1,152 @@
+// Records the demo GIFs: node docs/demo/record.mjs <dark|shortcuts|forms|pictures> <output folder>
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { Origin } from 'selenium-webdriver';
+import { launch } from '../../test/firefox/helper.js';
+
+const [name, out] = process.argv.slice(2);
+const PAGE = { width: 820, height: 640 };
+const SIDE = 330;
+
+mkdirSync(out, { recursive: true });
+const html = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+const b = await launch({ host: 'tidepool.example', pages: { '/': html('page.html'), '/photos': html('photos.html') } });
+const run = (script, ...args) => b.driver.executeScript(script, ...args);
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const timeline = [];
+let shots = 0;
+let cursor = [SIDE + 420, 360];
+
+async function capture() {
+  const id = shots++;
+  await b.page();
+  // Without a painted frame the screenshot misses sticky elements after scrolling.
+  await b.driver.executeAsyncScript('const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => done()))');
+  writeFileSync(`${out}/${id}-page.png`, await b.driver.takeScreenshot(), 'base64');
+  await b.editor();
+  writeFileSync(`${out}/${id}-side.png`, await b.driver.takeScreenshot(), 'base64');
+  return id;
+}
+
+async function show(hold = 900) {
+  timeline.push({ shot: await capture(), cursor, hold });
+}
+const move = (to, ms = 600) => {
+  timeline.push({ shot: shots - 1, from: cursor, cursor: to, ms });
+  cursor = to;
+};
+const press = () => timeline.push({ shot: shots - 1, cursor, press: true, hold: 220 });
+
+async function side(selector, hold) {
+  await b.editor();
+  const scrolled = await run(`const e = document.querySelector(arguments[0]); const before = scrollY;
+    const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight - 70) e.scrollIntoView({ block: 'center' });
+    return scrollY !== before`, selector);
+  if (scrolled) await show(300);
+  await b.editor();
+  const at = await run('const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]', selector);
+  if (!at[0]) throw new Error(`${selector} is not visible`);
+  move(at);
+  press();
+  await b.editor();
+  await run('const e = document.querySelector(arguments[0]); e.focus(); e.click(); e.blur()', selector);
+  await wait(450);
+  await show(hold);
+}
+
+async function type(selector, text) {
+  await b.editor();
+  for (let i = 1; i <= text.length; i++) {
+    await run('document.querySelector(arguments[0]).value = arguments[1]', selector, text.slice(0, i));
+    await show(160);
+    await b.editor();
+  }
+  await run("document.querySelector(arguments[0]).dispatchEvent(new Event('change'))", selector);
+  await wait(450);
+  await show(900);
+}
+
+async function pick(selector, dx = 0.5, dy = 0.5) {
+  await side('#pick', 300);
+  await b.page();
+  const [x, y] = await run(`const r = document.querySelector(arguments[0]).getBoundingClientRect();
+    return [Math.round(r.x + r.width * arguments[1]), Math.round(r.y + r.height * arguments[2])]`, selector, dx, dy);
+  move([SIDE + x, y], 800);
+  await b.driver.actions().move({ x: x - 2, y, origin: Origin.VIEWPORT }).move({ x, y, origin: Origin.VIEWPORT }).perform();
+  await show(700);
+  press();
+  await b.page();
+  await b.driver.actions().click().perform();
+  await wait(300);
+  await b.editor();
+  await run('scrollTo(0, 0)');
+  await show(700);
+}
+
+const scroll = async (y) => {
+  await b.page();
+  const from = await run('return scrollY');
+  for (let i = 1; i <= 8; i++) {
+    await b.page();
+    await run('scrollTo(0, arguments[0])', Math.round(from + ((y - from) * i) / 8));
+    await show(60);
+  }
+};
+
+const scenes = {
+  async dark() {
+    await show(1300);
+    await side('[name=mode][value=auto] + span', 1700);
+    await side('#palette-box summary', 500);
+    for (const id of ['deep', 'warmer', 'dark']) await side(`#palettes [value=${id}] ~ span`, 1200);
+  },
+  async shortcuts() {
+    await show(700);
+    await pick('.promo', 0.72);
+    await side('#actions [data-preset=remove]', 1100);
+    await side('#done', 500);
+    await pick('.topbar', 0.55);
+    await side('#actions [data-preset=stick]', 700);
+    await side('#done', 400);
+    await scroll(330);
+    await show(1500);
+  },
+  async pictures() {
+    await show(1200);
+    await side('[name=mode][value=auto] + span', 1900);
+    await pick('.photo', 0.6, 0.6);
+    await side('#actions [data-preset=dim]', 1900);
+    await side('#done', 2000);
+  },
+  async forms() {
+    await show(700);
+    await pick('textarea');
+    await side('#size-width', 200);
+    await type('#size-width', '420');
+    await side('#size-height', 200);
+    await type('#size-height', '110');
+    await side('#done', 500);
+    await pick('.rail .entries', 0.8, 0.9);
+    await side('#use-parent', 900);
+    await side('#use-parent', 900);
+    await side('.sides [data-side=right]', 700);
+    await side('[data-prop=border-color] .choice', 700);
+    await side('#choices [data-value="@accent"]', 2000);
+  },
+};
+
+try {
+  const { driver } = b;
+  await b.open(name === 'pictures' ? '/photos' : '/');
+  const chrome = (await driver.manage().window().getRect()).height - (await run('return innerHeight'));
+  await driver.manage().window().setRect({ width: PAGE.width, height: PAGE.height + chrome });
+  if (name === 'dark' || name === 'pictures') await b.setMode('off');
+  await b.editor();
+  await run(`const { style } = document.documentElement; style.width = '${SIDE}px'; style.scrollbarWidth = 'none'`);
+  await b.page();
+  await run("document.documentElement.style.scrollbarWidth = 'none'");
+  await wait(2200);
+  await scenes[name]();
+  writeFileSync(`${out}/timeline.json`, JSON.stringify({ page: PAGE, side: SIDE, steps: timeline }));
+} finally {
+  await b.close();
+}

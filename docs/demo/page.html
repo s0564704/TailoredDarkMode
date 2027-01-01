@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tidepool</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f6f8; color: #1d2733; font: 15px/1.5 "Noto Sans", sans-serif; }
+  .topbar { display: flex; align-items: center; gap: 24px; height: 56px; padding: 0 24px; background: #fff; border-bottom: 1px solid #dfe4ea; }
+  .brand { font-weight: 700; font-size: 18px; color: #0b6e75; }
+  .topbar a { color: #43505e; text-decoration: none; }
+  .topbar .post { margin-left: auto; padding: 7px 16px; border: 0; border-radius: 6px; background: #0b7f87; color: #fff; font: inherit; font-weight: 600; }
+  .promo { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: #ffe9a8; color: #5b4300; }
+  .promo button { padding: 5px 12px; border: 1px solid #c79a1e; border-radius: 6px; background: #fff6d8; color: #5b4300; font: inherit; }
+  .layout { display: flex; }
+  .rail { width: 170px; flex: none; padding: 20px 0; background: #fff; }
+  .rail .entries { display: grid; }
+  .rail a { padding: 9px 24px; color: #43505e; text-decoration: none; }
+  .rail a.here { color: #0b6e75; font-weight: 700; }
+  main { flex: 1; padding: 24px; display: grid; gap: 20px; align-content: start; }
+  .panel { padding: 20px; background: #fff; border: 1px solid #dfe4ea; border-radius: 10px; }
+  h1 { margin: 0 0 14px; font-size: 20px; }
+  label { display: block; margin-top: 12px; color: #43505e; font-size: 14px; }
+  input, textarea { display: block; margin-top: 4px; padding: 8px 10px; background: #fff; border: 1px solid #c4ccd6; border-radius: 6px; color: #1d2733; font: inherit; }
+  input { width: 300px; }
+  textarea { width: 150px; height: 44px; resize: none; }
+  .clips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .clip { border: 1px solid #dfe4ea; border-radius: 8px; overflow: hidden; background: #fff; }
+  .clip i { display: block; height: 74px; }
+  .clip p { margin: 0; padding: 8px 10px; font-size: 14px; }
+  .clip small { color: #6b7785; }
+</style></head><body>
+  <header class="topbar"><span class="brand">Tidepool</span><a href="#">Studio</a><a href="#">Audience</a><button class="post">New clip</button></header>
+  <div class="promo"><span>Tidepool Plus: longer clips, no waiting. First month free.</span><button>Try it</button></div>
+  <div class="layout">
+    <nav class="rail"><div class="entries"><a class="here" href="#">Upload</a><a href="#">Clips</a><a href="#">Comments</a><a href="#">Earnings</a></div></nav>
+    <main>
+      <section class="panel"><h1>Upload a clip</h1>
+        <label>Title<input name="title" placeholder="What is it about?"></label>
+        <label>Description<textarea name="description" placeholder="Tell people more"></textarea></label>
+      </section>
+      <section class="panel"><h1>Recent clips</h1><div class="clips">
+        <div class="clip"><i style="background:linear-gradient(135deg,#0b7f87,#67c5b5)"></i><p>Low tide walk<br><small>1,204 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#e4704d,#f2b25c)"></i><p>Hermit crab moves<br><small>860 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#34507a,#7d9fd1)"></i><p>Night dive<br><small>3,415 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#7a3b69,#d58bb5)"></i><p>Anemone garden<br><small>2,087 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#2f6b3c,#9cc98a)"></i><p>Kelp forest<br><small>1,530 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#8a5a2b,#dcb07a)"></i><p>Sand patterns<br><small>412 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#1f5c8a,#8cc7e6)"></i><p>Blue hour<br><small>5,902 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#5b4a8f,#b3a4e0)"></i><p>Jellyfish bloom<br><small>4,118 views</small></p></div>
+        <div class="clip"><i style="background:linear-gradient(135deg,#a33b3b,#eb9a86)"></i><p>Crab portrait<br><small>977 views</small></p></div>
+      </div></section>
+    </main>
+  </div>
+</body></html>

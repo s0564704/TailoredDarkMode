@@ -2,6 +2,20 @@
 
 Firefox extension. Bright pages get an automatic dark base; whatever it misses can be picked and fixed by hand.
 
+![A bright page turns dark, then the palette changes](docs/dark.gif)
+
+**Pick something and remove it, or make it stick.**
+
+![A promo bar is removed and the top bar stays visible while scrolling](docs/shortcuts.gif)
+
+**Dim pictures that are still too bright.**
+
+![The page turns dark, one picture is picked and all six get dimmed](docs/pictures.gif)
+
+**Make small fields bigger, add a border to a sidebar.**
+
+![A text field grows to 420 by 110 pixels, then the navigation gets a blue line on its right](docs/forms.gif)
+
 ## Try it
 
 1. Open `about:debugging#/runtime/this-firefox`
@@ -53,3 +67,5 @@ change the hex values and the name, and import it again.
 - `extension/lib/color.js`: which color becomes which slot
 - `extension/lib/rules.js`: base CSS, site presets, edits to CSS
 - `extension/content/engine.js`: rewrites the page's stylesheets
+- `docs/demo`: records the GIFs above from a made-up page (needs `ffmpeg` and `uv`), for `dark`, `shortcuts`, `pictures` and `forms`:
+  `node docs/demo/record.mjs dark /tmp/dark && uv run --with pillow docs/demo/render.py /tmp/dark docs/dark.gif`
