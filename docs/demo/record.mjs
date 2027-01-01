@@ -97,7 +97,7 @@ const scenes = {
     await show(1300);
     await side('[name=mode][value=auto] + span', 1700);
     await side('#palette-box summary', 500);
-    for (const id of ['deep', 'warmer', 'dark']) await side(`#palettes [value=${id}] ~ span`, 1200);
+    for (const id of ['dark', 'warmer', 'deep']) await side(`#palettes [value=${id}] ~ span`, 1200);
   },
   async shortcuts() {
     await show(700);
@@ -113,9 +113,7 @@ const scenes = {
   async pictures() {
     await show(1200);
     await side('[name=mode][value=auto] + span', 1900);
-    await pick('.photo', 0.6, 0.6);
-    await side('#actions [data-preset=dim]', 1900);
-    await side('#done', 2000);
+    await side('#dim-media', 2600);
   },
   async forms() {
     await show(700);
