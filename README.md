@@ -4,7 +4,7 @@ Firefox extension. Bright pages get an automatic dark base; whatever it misses c
 
 ![A bright page turns dark, then the palette changes](docs/dark.gif)
 
-**Pick something and remove it, or make it stick.**
+**Click what annoys you and remove it.**
 
 ![A promo bar is removed and the top bar stays visible while scrolling](docs/shortcuts.gif)
 
@@ -37,8 +37,8 @@ Turn off other dark mode extensions and userscripts on the same pages.
   everything, also on pages that are already dark; strong colors such as colored buttons stay. Off changes nothing but your own edits.
 - **Pick element** (Alt+Shift+P): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
-- **Parent** selects the element around the picked one. Use it when something is hidden but its box stays, for example around embedded frames.
-- **Hint**: when the element around the picked one is probably the one you want, a line below says why and selects it in one click. **Back** returns.
+- **Parent** selects the element around the picked one, **Back** returns. Hovering either one outlines the element it leads to in blue. The selected element keeps an orange frame until you click **Accept element** or close the editor; hovering **Pick element** shows it again. Use it when something is hidden but its box stays, for example around embedded frames.
+- **Hint**: when the element around the picked one is probably the one you want, a line below says why and selects it in one click.
 - **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, To front, Full width, Full height, No backdrop, Invert. Click again to undo one.
 - **Minimum size**: type a width or height (`600`, `50%`, `20rem`) to make something bigger. It never shrinks anything; an empty field restores the original.
 - **Changes apply to**: the element, also its children, or everything inside. Edits made on a child itself always win.
@@ -46,15 +46,17 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
 - **Border**: the buttons under the border color put a 1px line on all sides or on single ones. A color alone also draws a border if there is none.
 - **Size and position**, **Custom CSS** and **Selector and path** are folded away below.
-- **Custom CSS** takes any declarations. `@text`, `@surface` etc. are palette slots. Dark logo image: use Invert.
+- **Custom CSS** takes any declarations and shows them on the page while you type. **Remove** takes them off the page but keeps the text, **Apply** puts them back, **Clear** empties the field. Notes below the field point out mistakes and values that are overwritten. `@text`, `@surface` etc. are palette slots. Dark logo image: use Invert.
 - **Dim pictures and videos** (Alt+Shift+D) darkens all pictures, videos and canvases of a site, also in embedded frames.
   The key works without the sidebar. It can be changed in Firefox under Add-ons → ⚙ → Manage Extension Shortcuts.
+- **Corners**: type a radius (`8`, `50%`) or pick square, slightly rounded, rounded or pill.
 - **Undo, Redo and the clock button** work on all changes of a site. The clock lists the last 50 steps; click one to go there.
   The list stays until Firefox closes. Switching the palette is not part of it.
 - **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
 - **Export / Import** saves the edits of a site as JSON.
 
 ## Colors
+- **Cancel** closes the editor and discards everything changed since the element was picked or opened. Undo brings it back.
 
 All palettes are the dark styles of [onedark.nvim](https://github.com/navarasu/onedark.nvim) by navarasu, used under the
 MIT license (`extension/lib/onedark-LICENSE.txt`). The default is its "deep" style.

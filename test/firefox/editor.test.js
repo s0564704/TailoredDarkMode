@@ -64,7 +64,7 @@ const value = (id) => run('return document.getElementById(arguments[0]).value', 
 
 async function pick(x, y, keys = []) {
   await b.editor();
-  await run("document.getElementById('pick').click()");
+  await run("const p = document.getElementById('pick'); if (p.matches('.accept')) p.click(); p.click()");
   await b.page();
   await new Promise((r) => setTimeout(r, 300));
   const move = b.driver.actions().move({ x, y, origin: Origin.VIEWPORT }).move({ x: x + 2, y: y + 2, origin: Origin.VIEWPORT });
@@ -73,8 +73,13 @@ async function pick(x, y, keys = []) {
   await shot('picking');
   await b.driver.actions().click().perform();
   await b.editor();
-  await b.until(() => run("return document.getElementById('pick-label').textContent"), 'Pick element');
+  await b.until(() => run("return document.getElementById('pick-label').textContent"), 'Accept element');
 }
+
+// Runs in every frame of the page while the sidebar stays in front.
+const inPage = (func, ...args) => run(`return browser.tabs.query({ url: '*://localhost/*' }).then(([page]) => browser.scripting.executeScript({
+  target: { tabId: page.id, allFrames: true }, args: [...arguments], func: ${func},
+})).then((all) => all.map((one) => one.result).filter(Boolean))`, ...args);
 
 async function setSelect(prop, v) {
   await run(`const s = document.querySelector('[data-prop="' + arguments[0] + '"] select');
@@ -342,7 +347,7 @@ test('hints at the element around the picked one only when it is probably meant'
   await b.open('/wrappers');
   const click = (id) => run('document.getElementById(arguments[0]).click()', id);
   const hint = () => run("const h = document.getElementById('hint'); return h.hidden ? '' : document.getElementById('hint-text').textContent");
-  const canSelect = () => run("return !document.getElementById('use-hint').hidden");
+  const canSelect = () => run("return document.getElementById('use-hint').checkVisibility()");
 
   await pick(...await center('.same'));
   assert.equal(await hint(), 'There is a wrapper of the same size around this.');
@@ -351,7 +356,7 @@ test('hints at the element around the picked one only when it is probably meant'
   await run("document.documentElement.style.width = ''");
   await run("document.getElementById('use-hint').dispatchEvent(new Event('mouseenter'))");
   await b.page();
-  await b.until(() => run('return !!document.querySelector("html > [popover]")'), true);
+  await b.until(() => run("return document.querySelectorAll('html > tdm-overlay').length"), 2);
   await shot('hint-outline');
   await b.editor();
   await run("document.getElementById('use-hint').dispatchEvent(new Event('mouseleave'))");
@@ -382,6 +387,342 @@ test('hints at the element around the picked one only when it is probably meant'
     await pick(...await center(selector));
     assert.equal(await hint(), '', selector);
   }
+});
+
+test('back and parent stay in place up to the top of the page and all the way back', async () => {
+  await b.open('/wrappers');
+  const click = (id) => run('document.getElementById(arguments[0]).click()', id);
+  const places = () => run(`return JSON.stringify(['back', 'use-parent'].map((id) => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return [r.left, r.top + scrollY, r.width, r.height].map(Math.round);
+  }))`);
+  const usable = () => run("return ['back', 'use-parent', 'move-up'].map((id) => !document.getElementById(id).disabled).join()");
+
+  await pick(...await center('.same'));
+  const start = await places();
+  assert.equal(await usable(), 'false,true,true');
+  const way = ['div.middle', 'div.outer', 'main', 'body', 'html'];
+  for (const expected of way) {
+    await click('use-parent');
+    await b.until(() => value('selector'), expected);
+    assert.equal(await places(), start, expected);
+    assert.equal(await usable(), expected === 'html' ? 'true,false,false' : 'true,true,true');
+  }
+  await shot('top');
+  await click('use-parent');
+  for (const expected of [...way.slice(0, -1).reverse(), 'div.same']) {
+    await click('back');
+    await b.until(() => value('selector'), expected);
+    assert.equal(await places(), start, expected);
+  }
+  assert.equal(await usable(), 'false,true,true');
+
+  await click('use-parent');
+  await b.until(() => value('selector'), 'div.middle');
+  await run("document.querySelector('[data-preset=dim]').click()");
+  await b.until(() => run("return document.getElementById('move-up').checkVisibility()"), true);
+  await click('move-up');
+  await b.until(() => value('selector'), 'div.outer');
+  assert.equal(await places(), start, 'after moving changes');
+  await shot('moved');
+  await click('cancel');
+
+  await pick(...await center('.ad'));
+  await click('use-parent');
+  await b.until(() => value('selector'), 'body');
+  assert.equal(await usable(), 'true,true,true');
+  await click('use-parent');
+  await b.until(() => value('selector'), 'iframe.ad');
+  for (const expected of ['body', 'div.framed']) {
+    await click('back');
+    await b.until(() => value('selector'), expected);
+  }
+  assert.equal(await usable(), 'false,true,true');
+});
+
+test('hovering parent and back outlines where they lead, also right after a click', async () => {
+  await b.open('/wrappers');
+  const outlined = () => inPage(() => [...document.querySelectorAll('html > tdm-overlay')].map((el) => el.openOrClosedShadowRoot.lastElementChild.textContent.split(' ')[0]).filter(Boolean).join()).then((all) => all.join());
+  const hover = async (id) => b.driver.actions().move({ origin: await b.driver.findElement({ id }) }).perform();
+  const press = async (id) => b.driver.findElement({ id }).click();
+
+  await pick(...await center('.same'));
+  await hover('use-parent');
+  await b.until(outlined, 'div.middle');
+  await hover('host');
+  await b.until(outlined, '');
+  await press('use-parent');
+  await b.until(() => value('selector'), 'div.middle');
+  await b.until(outlined, 'div.outer');
+  await hover('back');
+  await b.until(outlined, 'div.same');
+  await press('back');
+  await b.until(() => value('selector'), 'div.same');
+  await hover('host');
+  await b.until(outlined, '');
+
+  await pick(...await center('.ad'));
+  await press('use-parent');
+  await b.until(() => value('selector'), 'body');
+  await b.until(outlined, 'iframe.ad');
+  await press('use-parent');
+  await b.until(() => value('selector'), 'iframe.ad');
+  await hover('back');
+  await b.until(outlined, 'body');
+  await hover('host');
+  await b.until(outlined, '');
+});
+
+test('the selected element keeps a frame until the editor closes', async () => {
+  await b.open('/wrappers');
+  const frames = () => inPage(() => [...document.querySelectorAll('html > tdm-overlay')].map((el) => el.openOrClosedShadowRoot.firstElementChild)
+      .filter((box) => box.style.borderColor === 'rgb(255, 158, 59)').map((box) => {
+        const r = box.getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height].map(Math.round).join();
+      }).join(' ')).then((all) => all.join(' '));
+  const around = (selector) => run(`const r = document.querySelector(arguments[0]).getBoundingClientRect();
+    return [Math.max(0, r.left - 2), r.top - 2, r.right + 2 - Math.max(0, r.left - 2), r.height + 4].map(Math.round).join()`, selector);
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+
+  await b.page();
+  const [card, label] = [await around('.card'), await around('.label')];
+  await pick(...await center('.card'));
+  await b.until(frames, card);
+  await b.page();
+  await shot('selected');
+  await run("document.body.style.paddingTop = '40px'");
+  const moved = await around('.card');
+  assert.notEqual(moved, card);
+  await new Promise((r) => setTimeout(r, 200));
+  await b.editor();
+  await b.until(frames, moved);
+  await b.page();
+  await run("document.body.style.paddingTop = ''");
+
+  await pick(...await center('.label'));
+  await b.until(frames, label);
+  const button = () => run("return document.getElementById('pick-label').textContent");
+  assert.equal(await button(), 'Accept element');
+  await b.until(() => run("return getComputedStyle(document.getElementById('pick')).backgroundColor === getComputedStyle(document.getElementById('done')).backgroundColor"), true);
+  await shot('accept');
+  await click('#pick');
+  await b.until(frames, '');
+  assert.equal(await button(), 'Pick element');
+  assert.equal(await run("return document.getElementById('editor').hidden"), false);
+  await click('[data-preset=dim]');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(await frames(), '');
+  const hover = async (id) => b.driver.actions().move({ origin: await b.driver.findElement({ id }) }).perform();
+  await hover('host');
+  await hover('pick');
+  await b.until(frames, label);
+  assert.equal(await button(), 'Pick element');
+  await hover('host');
+  await b.until(frames, '');
+  await hover('use-parent');
+  await b.driver.findElement({ id: 'use-parent' }).click();
+  await b.until(button, 'Accept element');
+  await b.driver.findElement({ id: 'pick' }).click();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await frames(), '', 'the mouse is still on the button');
+  await hover('host');
+  await click('#back');
+  await b.until(frames, label);
+  await click('#pick');
+  await click('#pick');
+  assert.equal(await button(), 'Cancel picking');
+  await click('#pick');
+  assert.equal(await button(), 'Pick element');
+  await click('#use-parent');
+  await b.until(button, 'Accept element');
+  await b.until(async () => !!await frames(), true);
+  await click('#done');
+  await b.until(frames, '');
+
+  await pick(...await center('.label'));
+  for (let i = 0; i < 6 && await value('selector') !== 'html'; i++) {
+    const before = await value('selector');
+    await click('#use-parent');
+    await b.until(async () => await value('selector') !== before, true);
+  }
+  await setColor('background-color', '@danger');
+  await click('[data-inside=all]');
+  await b.page();
+  await b.until(() => b.css('main', 'background-color'), 'rgb(246, 88, 102)');
+  assert.equal(await b.css('tdm-overlay', 'background-color'), 'rgba(0, 0, 0, 0)');
+  await b.editor();
+  await click('#cancel');
+});
+
+test('custom CSS shows up while typing, as one step in the history, with hints', async () => {
+  await b.open('/form');
+  await pick(...await center('textarea'));
+  await run("document.getElementById('css-box').open = true");
+  const field = await b.driver.findElement({ id: 'css' });
+  const hints = () => run("return [...document.querySelectorAll('#css-hints li')].map((li) => li.className + '|' + li.textContent).join(' ')");
+  const steps = () => run("return document.querySelectorAll('#history li').length");
+  // Read from the sidebar: changing tabs would leave the field and end the step.
+  const sees = (prop, expected) => b.until(() => inPage((name) => getComputedStyle(document.querySelector('textarea')).getPropertyValue(name), prop).then(([one]) => one), expected);
+  await run("if (document.getElementById('history').hidden) document.getElementById('show-history').click()");
+  const before = await steps();
+  await setColor('color', '@success');
+  await b.until(steps, before + 1);
+
+  await field.sendKeys('letter-spacing: 3px;');
+  await sees('letter-spacing', '3px');
+  assert.equal(await run('return document.activeElement.id'), 'css');
+  await field.sendKeys(' color: @danger; to');
+  await sees('color', 'rgb(246, 88, 102)');
+  await b.until(hints, /error\|"to" needs a colon.*color overwrites what is set above: Text\./);
+  assert.equal(await steps(), before + 2);
+  await run("document.documentElement.style.width = '330px'; document.getElementById('css-box').scrollIntoView({ block: 'center' })");
+  await shot('css-hints');
+  await run("document.documentElement.style.width = ''");
+  await field.sendKeys(Key.BACK_SPACE, Key.BACK_SPACE, Key.TAB);
+  await b.until(hints, '|color overwrites what is set above: Text.');
+  assert.equal(await steps(), before + 2);
+
+  const button = (id) => run('const e = document.getElementById(arguments[0]); return e.textContent + (e.disabled ? " off" : "")', id);
+  const press = (id) => b.driver.findElement({ id }).click();
+  const note = '|color overwrites what is set above: Text.';
+  assert.equal(await button('css-toggle'), 'Remove');
+  await press('css-toggle');
+  await sees('letter-spacing', 'normal');
+  await sees('color', 'rgb(139, 205, 91)');
+  assert.match(await value('css'), /^letter-spacing: 3px; color: @danger;/);
+  await b.until(() => button('css-toggle'), 'Apply');
+  await b.until(hints, '');
+  assert.equal(await steps(), before + 3);
+  await run("document.documentElement.style.width = '330px'; document.getElementById('css-box').scrollIntoView({ block: 'center' })");
+  await shot('css-buttons');
+  await run("document.documentElement.style.width = ''");
+  await press('css-toggle');
+  await sees('letter-spacing', '3px');
+  await b.until(hints, note);
+  await b.driver.actions().move({ origin: field }).perform();
+  await b.until(() => run("return ['css-toggle', 'delete'].map((id) => getComputedStyle(document.getElementById(id)).backgroundColor).join(' ')"), 'rgb(246, 88, 102) rgb(246, 88, 102)');
+  await run("document.documentElement.style.width = '330px'; document.getElementById('css-box').scrollIntoView({ block: 'center' })");
+  await shot('css-red');
+  await run("document.documentElement.style.width = ''");
+  await press('css-toggle');
+  await sees('letter-spacing', 'normal');
+  await field.sendKeys(Key.END, 'left: 4px');
+  await sees('left', '4px');
+  await sees('letter-spacing', '3px');
+  assert.equal(await button('css-toggle'), 'Remove');
+
+  await press('css-clear');
+  await sees('letter-spacing', 'normal');
+  assert.equal(await value('css'), '');
+  assert.equal(await button('css-toggle'), 'Remove off');
+  assert.equal(await button('css-clear'), 'Clear off');
+  assert.equal(await steps(), before + 7);
+  await run("document.getElementById('undo').click()");
+  await sees('left', '4px');
+  assert.match(await value('css'), /left: 4px/);
+  for (let i = 0; i < 4; i++) await run("document.getElementById('undo').click()");
+
+  await run("document.getElementById('undo').click()");
+  await sees('letter-spacing', 'normal');
+  await sees('color', 'rgb(139, 205, 91)');
+  await run("document.getElementById('undo').click()");
+  await run("document.getElementById('show-history').click()");
+});
+
+test('typing that is taken back or interrupted loses no step in the history', async () => {
+  await b.open('/form');
+  await pick(...await center('textarea'));
+  await run("document.getElementById('css-box').open = true");
+  const field = await b.driver.findElement({ id: 'css' });
+  const label = () => run("return document.getElementById('css-toggle').textContent");
+  const opacity = () => inPage(() => getComputedStyle(document.querySelector('textarea')).opacity).then(([one]) => one);
+  const spacing = () => inPage(() => getComputedStyle(document.querySelector('textarea')).letterSpacing).then(([one]) => one);
+  const press = async (selector) => {
+    await run("document.querySelector(arguments[0]).scrollIntoView({ block: 'center' })", selector);
+    await b.driver.findElement({ css: selector }).click();
+  };
+
+  await field.sendKeys('x', Key.BACK_SPACE);
+  await press('[data-preset=dim]');
+  await b.until(opacity, '0.5');
+  await field.sendKeys('letter-spacing: 3px', Key.TAB);
+  await b.until(spacing, '3px');
+  await press('#undo');
+  await b.until(spacing, 'normal');
+  assert.equal(await opacity(), '0.5');
+  await press('#redo');
+  await b.until(spacing, '3px');
+
+  await press('#css-toggle');
+  await b.until(label, 'Apply');
+  await field.sendKeys('x', Key.BACK_SPACE);
+  assert.equal(await label(), 'Apply');
+  await field.sendKeys(Key.TAB);
+  assert.equal(await label(), 'Apply');
+  await press('#css-toggle');
+  await b.until(label, 'Remove');
+  await b.until(spacing, '3px');
+
+  await field.sendKeys('; top: 1px');
+  await b.until(() => inPage(() => getComputedStyle(document.querySelector('textarea')).top).then(([one]) => one), '1px');
+  await run(`return browser.storage.local.get('site:localhost').then(({ 'site:localhost': site }) => browser.storage.local.set({ 'site:localhost': { ...site, dimMedia: true } }))
+    .then(() => adoptChange())`);
+  await field.sendKeys('; left: 2px', Key.TAB);
+  const names = () => run("return [...document.querySelectorAll('#history li')].slice(0, 3).map((li) => li.textContent).join('|')");
+  await b.until(names, /^Custom CSS.*\|Pictures and videos dimmed.*\|Custom CSS/);
+  await press('#undo');
+  await press('#undo');
+  await b.until(() => run("return document.getElementById('dim-media').checked"), false);
+  await press('#cancel');
+});
+
+test('the selected element is found again after a reload', async () => {
+  await b.open('/wrappers');
+  await pick(...await center('.label'));
+  const frames = () => inPage(() => document.querySelectorAll('html > tdm-overlay').length).then((all) => all.length);
+  const button = () => run("return document.getElementById('pick-label').textContent");
+  await b.until(frames, 1);
+  await run("return browser.tabs.query({ url: '*://localhost/*' }).then(([page]) => browser.tabs.reload(page.id))");
+  await b.until(button, 'Pick element');
+  await b.until(button, 'Accept element', 6000);
+  await b.until(frames, 1);
+  await run("document.getElementById('use-parent').click()");
+  await b.until(() => value('selector'), 'div.plain');
+  await run("document.getElementById('back').click()");
+  await b.until(() => value('selector'), 'span.label');
+  await run("document.getElementById('done').click()");
+});
+
+test('corners take a shape or a typed radius and go back to the original', async () => {
+  await b.open('/form');
+  await pick(...await center('textarea'));
+  const input = '.prop[data-prop=border-radius] input';
+  const corner = (id) => run('document.querySelector(`[data-corner=${arguments[0]}]`).click()', id);
+  const pressed = () => run("return [...document.querySelectorAll('[data-corner][aria-pressed=true]')].map((e) => e.dataset.corner).join()");
+  const sees = async (radius) => {
+    await b.page();
+    await b.until(() => b.css('textarea', 'border-top-left-radius'), radius);
+    await b.editor();
+  };
+  const type = (text) => run(`const i = document.querySelector(arguments[0]); i.value = arguments[1]; i.dispatchEvent(new Event('change'))`, input, text);
+  assert.equal(await run('return document.querySelector(arguments[0]).placeholder', input), '6px');
+  for (const [id, radius] of [['round', '12px'], ['pill', '999px'], ['square', '0px']]) {
+    await corner(id);
+    await sees(radius);
+    assert.equal(await pressed(), id);
+  }
+  await corner('square');
+  await sees('6px');
+  await type('9');
+  await sees('9px');
+  assert.equal(await pressed(), '');
+  await run("document.documentElement.style.width = '330px'; document.getElementById('colors').scrollIntoView({ block: 'center' })");
+  await shot('corners');
+  await run("document.documentElement.style.width = ''");
+  await run("document.getElementById('done').click()");
+  assert.match(await run("return document.getElementById('edits').textContent"), /rounded corners/);
+  await run("document.getElementById('undo').click()");
+  await sees('6px');
 });
 
 test('sizes make small elements bigger and can be taken back', async () => {
@@ -489,6 +830,17 @@ test('changes apply to children, move to the parent and come back with undo', as
   await setColor('background-color', '@success');
   await sees({ '.inner': green, '.leaf': none });
 
+  const look = (selector) => run('return getComputedStyle(document.querySelector(arguments[0])).backgroundColor', selector);
+  const hover = async (css) => b.driver.actions().move({ origin: await b.driver.findElement({ css }) }).perform();
+  const chosen = await look('[data-inside=""]');
+  await hover('[data-inside=children]');
+  await b.until(async () => ![none, chosen].includes(await look('[data-inside=children]')), true);
+  await new Promise((r) => setTimeout(r, 200));
+  await shot('segment-hover');
+  await hover('[data-inside=""]');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(await look('[data-inside=""]'), chosen);
+
   await click('[data-inside=children]');
   await sees({ '.inner': green, '.leaf': green, '.deep': none, '.own': red });
   await b.until(() => run("return document.getElementById('count').textContent"), '1 match on this page, plus 2 inside');
@@ -564,4 +916,46 @@ test('the history lists every step, jumps to any of them and survives a reopened
   await click('#history li:first-child button');
   await sees('0.5', 'sticky');
   assert.equal(await run("return document.getElementById('redo').disabled"), true);
+});
+
+test('cancel discards everything since the pick, also after moving on to the parent', async () => {
+  await b.open('/family');
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const count = () => run("return document.querySelectorAll('#edits li').length");
+  const isClosed = () => run("return document.getElementById('editor').hidden && !document.getElementById('home').hidden");
+  const sees = async (selector, opacity) => {
+    await b.page();
+    await b.until(() => b.css(selector, 'opacity'), opacity);
+    await b.editor();
+  };
+  await b.editor();
+  const before = await count();
+  await b.page();
+  await pick(...await center('.own'));
+  await click('#cancel');
+  await b.until(isClosed, true);
+  assert.equal(await count(), before);
+
+  await b.page();
+  await pick(...await center('.own'));
+  await click('[data-preset=dim]');
+  await sees('.own', '0.5');
+  await click('#use-parent');
+  await b.until(() => value('selector'), 'div.inner');
+  await click('[data-preset=dim]');
+  await sees('.inner', '0.5');
+  await run("document.documentElement.style.width = '240px'");
+  assert.equal(await run('return document.documentElement.scrollWidth - document.documentElement.clientWidth <= 0'), true);
+  await shot('cancel');
+  await run("document.documentElement.style.width = ''");
+  await b.driver.findElement({ id: 'css' }).then((el) => run("arguments[0].closest('details').open = true; arguments[0].focus(); arguments[0].value = 'top: 3px'", el));
+  await b.driver.findElement({ id: 'cancel' }).click();
+  await b.until(isClosed, true);
+  await sees('.own', '1');
+  await sees('.inner', '1');
+  assert.equal(await count(), before);
+  await click('#undo');
+  await sees('.inner', '0.5');
+  await click('#redo');
+  await sees('.inner', '1');
 });

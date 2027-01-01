@@ -40,6 +40,9 @@ test('describes an edit in words', () => {
   assert.deepEqual(describe({ props: size.setMin({ opacity: '0.5', ...STYLES.Card.props }, 'width', '600px'), css: '' }), ['dimmed', 'at least 600px wide', 'Card']);
   assert.deepEqual(describe({ props: size.toggleFull(size.toggleFull({}, 'width'), 'height'), css: '' }), ['full width', 'full height']);
   assert.deepEqual(describe({ props: { top: '3px' }, css: '' }), ['1 change']);
+  assert.deepEqual(describe({ props: {}, css: 'a: b', cssOff: true }), ['CSS off']);
+  assert.deepEqual(describe({ props: { 'border-radius': '0' }, css: '' }), ['square corners']);
+  assert.deepEqual(describe({ props: { 'border-radius': '0.5em', top: '3px' }, css: '' }), ['rounded corners', '+1 change']);
 });
 
 test('moved changes win over what the target already had', () => {
@@ -47,4 +50,13 @@ test('moved changes win over what the target already had', () => {
   const from = { id: 'c', selector: '.c', path: '', props: { color: '@danger' }, css: 'c: d', inside: 'all' };
   assert.deepEqual(merge(into, from), { ...into, props: { color: '@danger', top: '1px' }, css: 'a: b\nc: d', inside: 'all' });
   assert.deepEqual(describe({ props: { display: 'none' }, css: '', inside: 'children' }), ['removed', 'with children']);
+});
+
+test('moving changes keeps CSS that is off the page off', () => {
+  const edit = (css, cssOff) => ({ id: '1', props: {}, css, ...(cssOff ? { cssOff } : {}) });
+  const moved = (into, from) => { const { css, cssOff } = merge(into, from); return [css, !!cssOff]; };
+  assert.deepEqual(moved(edit(''), edit('top: 0', true)), ['top: 0', true]);
+  assert.deepEqual(moved(edit('a: b', true), edit('top: 0', true)), ['a: b\ntop: 0', true]);
+  assert.deepEqual(moved(edit('a: b'), edit('top: 0 /* x */', true)), ['a: b\n/* top: 0 /* x * / */', false]);
+  assert.deepEqual(moved(edit('a: b', true), edit('')), ['a: b', true]);
 });

@@ -66,6 +66,10 @@
     if (isTop) browser.runtime.sendMessage({ type: 'judged' }).catch(() => {});
   }
 
+  browser.runtime.onConnect.addListener((port) => {
+    if (port.name === 'selected') picker.frameSelected(port);
+  });
+
   browser.runtime.onMessage.addListener((message) => {
     switch (message.type) {
       case 'refresh': {
@@ -84,7 +88,7 @@
       case 'pick-frame': picker.pickFrame(message.frameId); break;
       case 'pick-hint': picker.pickHint(); break;
       case 'pick-back': picker.pickBack(); break;
-      case 'outline-hint': picker.outlineHint(message.on); break;
+      case 'outline': picker.outlineTarget(message.target, message.on); break;
       case 'outline-frame': picker.outlineFrame(message.frameId, message.on); break;
       case 'count': return Promise.resolve(picker.count(message.selector));
     }

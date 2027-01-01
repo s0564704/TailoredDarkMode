@@ -28,6 +28,7 @@
     if (before.inside !== after.inside) {
       return { children: 'Applied to children', all: 'Applied to all inside' }[after.inside] || 'Applied to the element only';
     }
+    if (!before.cssOff !== !after.cssOff && before.css === after.css) return after.cssOff ? 'Custom CSS taken off' : 'Custom CSS applied';
     const words = (e) => TDM.presets.describe({ props: e.props, css: '' }).filter((word) => !/^\+?\d+ changes?$/.test(word));
     const [old, now] = [words(before), words(after)];
     const gained = now.filter((word) => !old.includes(word));
@@ -36,7 +37,7 @@
     if (lost.length) return `no longer ${lost.join(', ')}`;
     const prop = [...new Set([...Object.keys(before.props), ...Object.keys(after.props)])].find((p) => before.props[p] !== after.props[p]);
     if (prop) return `${readable(prop)}: ${after.props[prop]?.replace('@', '') || 'reset'}`;
-    return 'Custom CSS';
+    return before.css.trim() && !after.css.trim() ? 'Custom CSS cleared' : 'Custom CSS';
   }
 
   function name(before, after) {

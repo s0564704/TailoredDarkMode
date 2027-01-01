@@ -42,25 +42,34 @@
   const REACH = { children: 'with children', all: 'with everything inside' };
 
   // Values of "from" win, sides of a border are put in order again.
-  function merge(into, from) {
+  // CSS that is off the page becomes a comment when it meets CSS that is not.
+  function merge({ cssOff, ...into }, from) {
+    const texts = [{ css: into.css, cssOff }, from].filter((e) => e.css.trim());
+    const allOff = texts.length > 0 && texts.every((e) => e.cssOff);
     return {
       ...into,
       props: TDM.border.sync({ ...into.props, ...from.props }),
-      css: [into.css.trim(), from.css.trim()].filter(Boolean).join('\n'),
+      css: texts.map((e) => (e.cssOff && !allOff ? `/* ${e.css.trim().replace(/\*\//g, '* /')} */` : e.css.trim())).join('\n'),
+      ...(allOff ? { cssOff: true } : {}),
       ...(from.inside ? { inside: from.inside } : {}),
     };
   }
 
-  function describe({ props, css, inside }) {
+  function describe({ props, css, cssOff, inside }) {
     const used = (presets) => active(props, presets).map((id) => presets[id]);
     const names = [...used(ACTIONS), ...size.describe(props), ...used(STYLES)];
     const covered = new Set(names.flatMap((preset) => Object.keys(preset.props)));
     const border = TDM.border.describe(props);
     if (border && !(border === 'border' && names.includes(STYLES['Border only']))) names.push({ done: border });
+    const radius = props['border-radius'];
+    if (radius) {
+      names.push({ done: /^0\D*$/.test(radius) ? 'square corners' : 'rounded corners' });
+      covered.add('border-radius');
+    }
     const isBorder = (prop) => border && /^border-(?!radius)/.test(prop);
-    const rest = Object.keys(props).filter((prop) => !covered.has(prop) && !isBorder(prop)).length + (css.trim() ? 1 : 0);
+    const rest = Object.keys(props).filter((prop) => !covered.has(prop) && !isBorder(prop)).length + (css.trim() && !cssOff ? 1 : 0);
     const more = rest ? [`${names.length ? '+' : ''}${rest} ${rest === 1 ? 'change' : 'changes'}`] : [];
-    const words = [...names.map((preset) => preset.done), ...more];
+    const words = [...names.map((preset) => preset.done), ...more, ...(css.trim() && cssOff ? ['CSS off'] : [])];
     return words.length && inside ? [...words, REACH[inside]] : words;
   }
 

@@ -41,26 +41,29 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
 
   const unsafe = (text) => /[{}]|\/\*|<\//.test(text);
 
-  function splitDeclarations(css) {
-    const parts = css.match(/(?:"[^"]*"|'[^']*'|\([^)]*\)|[^;"'(])+/g) || [];
-    return parts.flatMap((part) => {
-      const colon = part.indexOf(':');
-      const prop = part.slice(0, colon).trim();
-      const value = part.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim();
-      return colon > 0 && /^-{0,2}[a-z][\w-]*$/i.test(prop) && value ? [[prop, value]] : [];
-    });
+  const splitParts = (css) => (css.replace(/\/\*[\s\S]*?\*\//g, ' ').match(/(?:"[^"]*"|'[^']*'|\([^)]*\)|[^;"'(])+/g) || [])
+    .map((part) => part.trim()).filter(Boolean);
+
+  function readDeclaration(part) {
+    const colon = part.indexOf(':');
+    const prop = part.slice(0, colon).trim();
+    const value = part.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim();
+    return colon > 0 && /^-{0,2}[a-z][\w-]*$/i.test(prop) && value ? [prop, value] : null;
   }
+
+  const splitDeclarations = (css) => splitParts(css).map(readDeclaration).filter(Boolean);
 
   const resolve = (value) => value.replace(/@([a-z][a-z-]*)/g, 'var(--tdm-$1)');
 
-  const INSIDE = { children: ' > *', all: ' *' };
+  // Our own frames on the page are not part of it.
+  const INSIDE = { children: ' > :not(:where(tdm-overlay))', all: ' :not(:where(tdm-overlay))' };
 
   function editToCss(edit) {
     const selector = (edit.selector || '').trim();
     if (edit.enabled === false || !selector || unsafe(selector)) return '';
     const declarations = Object.entries(edit.props || {})
       .filter(([prop, value]) => /^[a-z-]+$/.test(prop) && value && !/;/.test(value))
-      .concat(splitDeclarations(edit.css || ''))
+      .concat(splitDeclarations(edit.cssOff ? '' : edit.css || ''))
       .filter(([, value]) => !unsafe(value))
       .map(([prop, value]) => `  ${prop}: ${resolve(value)} !important;`);
     if (!declarations.length) return '';
@@ -95,11 +98,12 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
       enabled: e.enabled !== false,
       props: strings(e.props),
       css: typeof e.css === 'string' ? e.css : '',
+      ...(e.cssOff === true ? { cssOff: true } : {}),
       ...(Object.hasOwn(INSIDE, e.inside) ? { inside: e.inside } : {}),
     }));
   }
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    rules: { INSIDE, buildCss, editToCss, matchesPath, splitDeclarations, sanitizeEdits },
+    rules: { INSIDE, buildCss, editToCss, matchesPath, splitParts, readDeclaration, splitDeclarations, sanitizeEdits },
   });
 })();

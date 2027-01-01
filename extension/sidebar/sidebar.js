@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const MAIN_COLORS = { 'background-color': 'Background', color: 'Text', 'border-color': 'Border' };
 const MORE_COLORS = { 'outline-color': 'Outline', fill: 'Icon fill', stroke: 'Icon stroke' };
 const BORDER_SIDES = { all: 'All sides', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
+const CORNERS = { square: ['Square', '0'], slight: ['Slightly rounded', '6px'], round: ['Rounded', '12px'], pill: ['Pill or circle', '999px'] };
 const LENGTHS = [
   'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'padding', 'margin',
   'font-size', 'border-width', 'border-radius', 'top', 'right', 'bottom', 'left',
@@ -15,7 +16,7 @@ const LAYOUT_PROPS = {
   'z-index': null,
   width: null, height: null, 'min-width': null, 'min-height': null, 'max-width': null, 'max-height': null,
   padding: null, margin: null, 'font-size': null,
-  'border-width': null, 'border-style': ['none', 'solid', 'dashed', 'dotted'], 'border-radius': null,
+  'border-width': null, 'border-style': ['none', 'solid', 'dashed', 'dotted'],
   'box-shadow': null,
   overflow: ['visible', 'hidden', 'auto', 'scroll', 'clip'],
   opacity: null,
@@ -42,9 +43,15 @@ let palettes = {};
 let paletteName = TDM.DEFAULT_PALETTE;
 let edit = null;
 let picked = null; // { single, similar, computed, hint, frameId }
+let opened = []; // edits of the site when the editor was opened, for Cancel
 let carried = null; // edit whose changes move to the next selected element
 let trail = []; // frame ids of the elements picked before
 let picking = false;
+let nextPreview = 0;
+let typing = null; // { steps, apply, hint } while custom CSS is typed: history before it, and its timers
+let accepted = null; // the picked element whose frame was taken away
+let peeking = false; // the mouse came back to the button, which shows the frame again
+let marked = null; // { picked, port }, the port keeps the frame around the element on the page
 let steps = null; // history of this site, see lib/history.js
 let loads = 0;
 
@@ -52,8 +59,7 @@ const hasChanges = (e) => Object.keys(e.props).length > 0 || !!e.css.trim();
 const isSaved = () => site.edits.some((e) => e.id === edit?.id);
 const send = (message, options) => browser.tabs.sendMessage(tab.id, message, options).catch(() => undefined);
 
-async function save(change, label) {
-  const before = structuredClone(site);
+async function save(change, label, before = structuredClone(site)) {
   change();
   // Changes to an element without any values yet are not part of the site, so there is nothing to undo.
   if (JSON.stringify(before) !== JSON.stringify(site)) {
@@ -63,11 +69,11 @@ async function save(change, label) {
   renderSite();
 }
 
-function changeEdit(change) {
+function changeEdit(change, before) {
   return save(() => {
     change(edit);
     if (!isSaved() && hasChanges(edit)) site.edits.push(edit);
-  });
+  }, '', before);
 }
 
 function setProp(prop, value) {
@@ -191,26 +197,43 @@ function colorRow([prop, label]) {
   return propRow(prop, label, [wheel, select, text]);
 }
 
-function borderSides() {
-  const on = border.sides(edit.props);
-  const group = element('div', { className: 'sides' }, ...Object.entries(BORDER_SIDES).map(([side, label]) => {
-    const button = element('button', { title: label }, icon(`border-${side}`));
-    button.dataset.side = side;
+function iconGroup(name, key, items) {
+  const group = element('div', { className: 'sides' }, ...items.map(({ id, label, icon: image, pressed, onClick }) => {
+    const button = element('button', { title: label }, icon(image));
+    button.dataset[key] = id;
     button.setAttribute('aria-label', label);
-    button.setAttribute('aria-pressed', side === 'all' ? on.length === 4 : on.includes(side));
+    button.setAttribute('aria-pressed', pressed);
     button.addEventListener('click', async () => {
-      await changeEdit((e) => { e.props = border.toggle(e.props, side); });
+      await onClick();
       renderProps();
-      document.querySelector(`.sides [data-side="${side}"]`)?.focus();
+      document.querySelector(`.sides [data-${key}="${id}"]`)?.focus();
     });
     return button;
   }));
   group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', 'Border sides');
+  group.setAttribute('aria-label', name);
   return group;
 }
 
-function layoutRow([prop, choices]) {
+function borderSides() {
+  const on = border.sides(edit.props);
+  return iconGroup('Border sides', 'side', Object.entries(BORDER_SIDES).map(([side, label]) => ({
+    id: side,
+    label,
+    icon: `border-${side}`,
+    pressed: side === 'all' ? on.length === 4 : on.includes(side),
+    onClick: () => changeEdit((e) => { e.props = border.toggle(e.props, side); }),
+  })));
+}
+
+function cornerShapes() {
+  return iconGroup('Corner shapes', 'corner', Object.entries(CORNERS).map(([id, [label, radius]]) => {
+    const pressed = edit.props['border-radius'] === radius;
+    return { id, label, icon: `corner-${id}`, pressed, onClick: () => setProp('border-radius', pressed ? '' : radius) };
+  }));
+}
+
+function layoutRow([prop, choices, label = prop]) {
   const value = edit.props[prop] || '';
   const computed = picked?.computed[prop] || '';
   let input;
@@ -219,7 +242,7 @@ function layoutRow([prop, choices]) {
   } else {
     input = element('input', { type: 'text', value, placeholder: computed, spellcheck: false });
   }
-  input.setAttribute('aria-label', prop);
+  input.setAttribute('aria-label', label);
   input.addEventListener('change', () => {
     let next = input.value.trim();
     if (LENGTHS.includes(prop)) next = next.replace(/(^|\s)(-?\d*\.?\d+)(?=\s|$)/g, (all, gap, n) => `${gap}${n}${n === '0' ? '' : 'px'}`);
@@ -227,7 +250,7 @@ function layoutRow([prop, choices]) {
     input.classList.toggle('invalid', !ok);
     if (ok) setProp(prop, next).then(renderProps);
   });
-  return propRow(prop, prop, [input]);
+  return propRow(prop, label, [input]);
 }
 
 const slotColor = (value) => palettes[paletteName].colors[value?.slice(1)] || '';
@@ -306,24 +329,92 @@ function renderTiles() {
   $('roles').replaceChildren(...Object.entries(presets.STYLES).map(([id, p]) => tile(id, p, styles.includes(id), styleSample(p))));
 }
 
+const probe = document.createElement('i').style;
+function longhands(prop) {
+  probe.cssText = '';
+  probe.setProperty(prop, 'initial');
+  return [...probe];
+}
+
+const cssHints = () => TDM.cssHints.check(edit, {
+  supports: (prop, value) => CSS.supports(prop, value),
+  longhands,
+  slots: Object.keys(palettes[paletteName].colors),
+  labels: { ...MAIN_COLORS, ...MORE_COLORS, 'border-radius': 'Corners' },
+});
+
+function renderCssHints() {
+  const { errors, notes } = cssHints();
+  if (edit.cssOff) notes.length = 0; // It overwrites nothing while it is off the page.
+  $('css-hints').replaceChildren(
+    ...errors.map((textContent) => element('li', { className: 'error', textContent })),
+    ...notes.map((textContent) => element('li', { textContent })),
+  );
+}
+
+// Everything typed in one go is one step in the history, which grows with the text.
+function saveCss() {
+  clearTimeout(typing?.apply);
+  if (!edit || edit.css === $('css').value) return Promise.resolve();
+  if (typing) steps = typing.steps;
+  const before = typing ? history.current(typing.steps) : undefined;
+  return changeEdit((e) => {
+    e.css = $('css').value;
+    delete e.cssOff;
+  }, before);
+}
+
+function renderCssButtons() {
+  const filled = !!$('css').value.trim();
+  const off = filled && !!edit.cssOff && $('css').value === edit.css; // Typing puts it back on the page.
+  $('css-toggle').textContent = off ? 'Apply' : 'Remove';
+  $('css-toggle').title = off ? 'Put the custom CSS back on the page' : 'Take the custom CSS off the page, the text stays here';
+  $('css-toggle').classList.toggle('off', off);
+  for (const id of ['css-toggle', 'css-clear']) $(id).disabled = !filled;
+}
+
+function commitCss() {
+  const saved = saveCss();
+  stopTyping();
+  return saved.then(renderProps);
+}
+
+function onCssInput() {
+  typing ||= { steps };
+  renderCssButtons();
+  clearTimeout(typing.apply);
+  clearTimeout(typing.hint);
+  typing.apply = setTimeout(() => saveCss().then(renderProps), 200);
+  typing.hint = setTimeout(renderCssHints, 800); // Half a word is not an error yet.
+}
+
+function stopTyping() {
+  clearTimeout(typing?.apply);
+  clearTimeout(typing?.hint);
+  typing = null;
+}
+
 function renderBadges() {
   const badge = (id, text) => { $(id).querySelector('.badge').textContent = text || ''; };
   const count = (group) => Object.keys(edit.props).filter((prop) => prop in group).length;
   badge('more-colors', count(MORE_COLORS));
   badge('layout-box', count(LAYOUT_PROPS));
-  badge('css-box', edit.css.trim() && 'set');
+  const { errors } = cssHints();
+  badge('css-box', !typing && errors.length ? `${errors.length} ${errors.length === 1 ? 'error' : 'errors'}` : edit.css.trim() && (edit.cssOff ? 'off' : 'set'));
   badge('scope-box', edit.path && 'one path');
 }
 
 function renderProps() {
   if (!edit) return;
   const focused = document.activeElement?.closest('.prop')?.dataset.prop;
-  $('colors').replaceChildren(...Object.entries(MAIN_COLORS).map(colorRow), borderSides());
+  $('colors').replaceChildren(...Object.entries(MAIN_COLORS).map(colorRow), borderSides(), layoutRow(['border-radius', null, 'Corners']), cornerShapes());
   $('colors-more').replaceChildren(...Object.entries(MORE_COLORS).map(colorRow));
   $('layout').replaceChildren(...Object.entries(LAYOUT_PROPS).map(layoutRow));
   renderTiles();
   renderSize();
   renderBadges();
+  renderCssButtons();
+  if (!typing) renderCssHints();
   $('delete').disabled = !isSaved();
   $('move-up').hidden = !picked || !hasChanges(edit);
   if (focused) document.querySelector(`.prop[data-prop="${focused}"] :is(.choice, select, input)`)?.focus();
@@ -343,13 +434,30 @@ async function renderCount() {
 
 function renderHint() {
   const reason = picked?.hint;
-  $('hint').hidden = !reason && !(picked && trail.length);
-  $('use-hint').hidden = !reason;
-  $('back').hidden = !trail.length;
-  $('hint-text').textContent = HINTS[reason] || 'This is an element around the one picked before.';
+  $('hint').hidden = !reason;
+  $('hint-text').textContent = HINTS[reason] || '';
+  $('back').disabled = !trail.length;
+  for (const id of ['use-parent', 'move-up']) $(id).disabled = !!picked?.atPageTop;
+}
+
+function markSelected() {
+  const selected = edit && !picking ? picked : null;
+  const open = !!selected && selected !== accepted;
+  const target = open || peeking ? selected : null;
+  const [name, label] = picking ? ['pick', 'Cancel picking'] : open ? ['accept', 'Accept element'] : ['pick', 'Pick element'];
+  $('pick').classList.toggle('picking', picking);
+  $('pick').classList.toggle('accept', open);
+  $('pick').title = open ? 'Take the frame off the page and keep editing' : '';
+  $('pick').querySelector('.icon').replaceWith(icon(name));
+  $('pick-label').textContent = label;
+  if ((marked?.picked ?? null) === target) return;
+  marked?.port.disconnect();
+  marked = target && { picked: target, port: browser.tabs.connect(tab.id, { name: 'selected', frameId: target.frameId }) };
 }
 
 function renderEditor() {
+  stopTyping();
+  markSelected();
   $('editor').hidden = !edit;
   $('home').hidden = !!edit;
   if (!edit) return;
@@ -382,6 +490,7 @@ function editRow(e) {
     element('strong', { textContent: summary }), element('code', { textContent: e.selector }));
   open.addEventListener('click', () => {
     edit = e;
+    opened = structuredClone(site.edits);
     picked = null;
     renderEditor();
     trail = [];
@@ -459,6 +568,7 @@ async function loadTab(force) {
   const nextPlace = /^(?:https?|file):/.test(next?.url || '') ? store.locate(next.url) : null;
   const sameSite = tab?.id === next?.id && place?.host === nextPlace?.host;
   if (picking && tab?.id !== next?.id) setPicking(false);
+  if (!sameSite && typing) commitCss(); // Still belongs to the old page.
   tab = next;
   place = nextPlace;
   if (sameSite && !force) {
@@ -477,11 +587,21 @@ async function loadTab(force) {
   renderEditor();
 }
 
+// A new page knows nothing about the picked element, so it is looked up again.
+function onPageLoad(status) {
+  if (!edit || picking) return;
+  if (status === 'complete' && !picked) send({ type: 'reopen', selector: edit.selector });
+  if (status !== 'loading') return;
+  if (typing) commitCss();
+  picked = null;
+  trail = [];
+  renderEditor();
+}
+
 function setPicking(on) {
   picking = on;
+  markSelected();
   send({ type: on ? 'pick' : 'pick-stop' });
-  $('pick').classList.toggle('picking', on);
-  $('pick-label').textContent = on ? 'Cancel picking' : 'Pick element';
   $('status').textContent = on ? 'Click an element. ↑ ↓ for parent or child, Esc to cancel.' : '';
 }
 
@@ -494,7 +614,10 @@ function onPicked(info, frameId) {
     return;
   }
   setPicking(false);
-  if (!info.jumped) trail = [];
+  if (!info.jumped) {
+    trail = [];
+    opened = structuredClone(site.edits);
+  }
   picked = { ...info, frameId };
   edit = site.edits.find((e) => e.selector === info.single)
     || site.edits.find((e) => e.selector === info.similar)
@@ -504,6 +627,7 @@ function onPicked(info, frameId) {
   carried = null;
   renderEditor();
   renderSite();
+  if (info.jumped) previewNext();
 }
 
 function dropCarried() {
@@ -608,7 +732,18 @@ $('dim-media').addEventListener('change', () => save(() => {
   if ($('dim-media').checked) site.dimMedia = true;
   else delete site.dimMedia;
 }));
-$('pick').addEventListener('click', () => setPicking(!picking));
+$('pick').addEventListener('click', () => {
+  if (!$('pick').matches('.accept')) return setPicking(!picking);
+  accepted = picked;
+  peeking = false;
+  markSelected();
+});
+for (const [type, on] of [['mouseenter', true], ['mouseleave', false]]) {
+  $('pick').addEventListener(type, () => {
+    peeking = on;
+    markSelected();
+  });
+}
 document.addEventListener('keydown', (e) => {
   if (!picking || !['Escape', 'ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) return;
   e.preventDefault();
@@ -625,6 +760,7 @@ async function adoptChange() {
   if (host !== place?.host) return;
   site = next;
   steps = history.restore(steps, site);
+  if (typing) typing.steps = steps;
   edit = site.edits.find((e) => e.id === edit?.id) || (picked && edit);
   renderSite();
   await store.saveHistory(host, steps);
@@ -633,7 +769,7 @@ async function adoptChange() {
 async function travel(index) {
   steps = history.go(steps, index);
   site = history.current(steps);
-  const draft = picked && edit && { ...edit, props: {}, css: '' };
+  const draft = picked && edit && { ...edit, props: {}, css: '', cssOff: undefined };
   edit = site.edits.find((e) => e.id === edit?.id) || draft;
   renderSite();
   renderEditor();
@@ -655,6 +791,7 @@ async function selectParent() {
   const found = await send({ type: 'pick-parent' }, { frameId });
   if (found === false && frameId) send({ type: 'pick-frame', frameId });
   else if (!found) {
+    trail.pop();
     carried = null;
     $('status').textContent = 'There is no element around this one.';
   }
@@ -681,36 +818,87 @@ $('use-hint').addEventListener('click', () => {
   send({ type: 'pick-hint' }, { frameId });
   if (hint === 'frame') send({ type: 'pick-frame', frameId });
 });
-$('back').addEventListener('click', () => send({ type: 'pick-back' }, { frameId: trail.pop() }));
-for (const [type, on] of [['mouseenter', true], ['focus', true], ['mouseleave', false], ['blur', false]]) {
-  $('use-hint').addEventListener(type, () => {
-    if (!picked) return;
-    const { frameId, hint } = picked;
-    if (hint === 'frame') send({ type: 'outline-frame', frameId, on });
-    else send({ type: 'outline-hint', on }, { frameId });
-  });
+$('back').addEventListener('click', () => {
+  const frameId = trail.pop();
+  $('back').disabled = !trail.length;
+  send({ type: 'pick-back' }, { frameId });
+});
+const PREVIEWS = {
+  'use-hint': () => (picked.hint === 'frame' ? { type: 'outline-frame', frameId: picked.frameId } : { type: 'outline', target: 'hint' }),
+  'use-parent': () => (picked.atFrameTop ? { type: 'outline-frame', frameId: picked.frameId } : { type: 'outline', target: 'parent' }),
+  back: () => ({ type: 'outline', target: 'back' }),
+};
+let hidePreview = () => {};
+
+function showPreview(id) {
+  hidePreview();
+  if (!picked || $(id).disabled) return;
+  const message = PREVIEWS[id]();
+  const options = message.type === 'outline' ? { frameId: id === 'back' ? trail.at(-1) : picked.frameId } : undefined;
+  send({ ...message, on: true }, options);
+  hidePreview = () => {
+    send({ ...message, on: false }, options);
+    hidePreview = () => {};
+  };
+}
+
+// The mouse stays on the button after a click, so the next element shows up once the new one has flashed.
+function previewNext() {
+  clearTimeout(nextPreview);
+  nextPreview = setTimeout(() => {
+    const id = ['use-parent', 'back'].find((button) => $(button).matches(':hover'));
+    if (id) showPreview(id);
+  }, 1200);
+}
+
+for (const id of Object.keys(PREVIEWS)) {
+  for (const type of ['mouseenter', 'focus']) $(id).addEventListener(type, () => showPreview(id));
+  for (const type of ['mouseleave', 'blur']) $(id).addEventListener(type, () => hidePreview());
 }
 $('path').addEventListener('change', () => changeEdit((e) => { e.path = $('path').value.trim(); }).then(renderBadges));
 $('this-path').addEventListener('click', () => changeEdit((e) => { e.path = place.path; }).then(renderEditor));
-$('css').addEventListener('change', () => changeEdit((e) => { e.css = $('css').value; }).then(renderProps));
+$('css').addEventListener('input', onCssInput);
+$('css').addEventListener('change', commitCss);
+$('css').addEventListener('blur', () => typing && commitCss()); // Text that was typed and taken back causes no change event.
+$('css-toggle').addEventListener('click', async () => {
+  await commitCss();
+  await changeEdit((e) => {
+    if (e.cssOff) delete e.cssOff;
+    else e.cssOff = true;
+  });
+  renderProps();
+});
+$('css-clear').addEventListener('click', async () => {
+  await commitCss();
+  $('css').value = '';
+  await commitCss();
+  $('css').focus();
+});
 $('delete').addEventListener('click', () => deleteEdit(edit));
+
+function closeEditor() {
+  $('status').textContent = '';
+  edit = null;
+  picked = null;
+  carried = null;
+  renderEditor();
+  renderSite();
+  $('pick').focus();
+}
+
+$('cancel').addEventListener('click', () => {
+  save(() => { site.edits = structuredClone(opened); }, 'Changes discarded');
+  closeEditor();
+});
 
 // Every change is already stored when its field loses focus, so only invalid input can hold this up.
 $('done').addEventListener('click', () => {
   const invalid = $('editor').querySelector('.invalid');
-  if (invalid) {
-    $('status').textContent = 'One value is not valid and was not saved.';
-    const box = invalid.closest('details');
-    if (box) box.open = true;
-    invalid.focus();
-    return;
-  }
-  $('status').textContent = '';
-  edit = null;
-  picked = null;
-  renderEditor();
-  renderSite();
-  $('pick').focus();
+  if (!invalid) return closeEditor();
+  $('status').textContent = 'One value is not valid and was not saved.';
+  const box = invalid.closest('details');
+  if (box) box.open = true;
+  invalid.focus();
 });
 
 $('export').addEventListener('click', () => {
@@ -732,7 +920,11 @@ $('import-file').addEventListener('change', async () => {
 });
 
 browser.tabs.onActivated.addListener(() => loadTab());
-browser.tabs.onUpdated.addListener((id, { url }) => { if (url && id === tab?.id) loadTab(); }, { properties: ['url'] });
+browser.tabs.onUpdated.addListener((id, { url, status }) => {
+  if (id !== tab?.id) return;
+  if (url) loadTab();
+  if (status) onPageLoad(status);
+}, { properties: ['url', 'status'] });
 browser.windows.onFocusChanged.addListener(() => loadTab());
 
 (async () => {

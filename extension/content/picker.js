@@ -21,7 +21,7 @@
   let overlay = null;
 
   function createOverlay() {
-    const host = document.createElement('div');
+    const host = document.createElement('tdm-overlay');
     host.setAttribute('popover', 'manual');
     const css = (el, props) => Object.entries(props).forEach(([k, v]) => el.style.setProperty(k, v, 'important'));
     css(host, {
@@ -29,16 +29,18 @@
       'pointer-events': 'none', 'z-index': '2147483647', background: 'transparent', border: 'none', padding: '0', margin: '0', overflow: 'hidden',
     });
     const shadow = host.attachShadow({ mode: 'closed' });
-    const box = document.createElement('div');
-    const label = document.createElement('div');
+    const box = document.createElement('tdm-box');
+    const label = document.createElement('tdm-label');
     css(box, { position: 'absolute', 'box-sizing': 'border-box', border: '2px solid #61afef', background: 'rgba(97, 175, 239, .2)', 'border-radius': '2px' });
     css(label, {
       position: 'absolute', font: '12px/1.4 ui-monospace, monospace', color: '#abb2bf', background: '#181a1f',
       padding: '2px 6px', 'border-radius': '3px', 'white-space': 'nowrap',
     });
+    for (const el of [box, label]) css(el, { display: 'none' });
     shadow.append(box, label);
     document.documentElement.append(host);
     host.showPopover();
+    let framed = '';
     return {
       show(el) {
         const r = el.getBoundingClientRect();
@@ -47,10 +49,25 @@
         const top = r.top > 26 ? r.top - 24 : Math.min(r.bottom + 4, innerHeight - 24);
         css(label, { display: 'block', left: `${Math.max(0, Math.min(r.left, innerWidth - label.offsetWidth))}px`, top: `${Math.max(0, top)}px` });
       },
+      // Around the element and without a fill, so its own colors stay visible. Cut to the view to show all four sides.
+      frame(el) {
+        const r = el.getBoundingClientRect();
+        const [left, top] = [Math.max(0, r.left - 2), Math.max(0, r.top - 2)];
+        const [right, bottom] = [Math.min(innerWidth, r.right + 2), Math.min(innerHeight, r.bottom + 2)];
+        const place = [left, top, right, bottom].join();
+        if (place === framed) return;
+        framed = place;
+        const visible = r.width > 0 && r.height > 0 && right > left && bottom > top;
+        css(box, {
+          display: visible ? 'block' : 'none', left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px`,
+          border: '2px solid #ff9e3b', background: 'none', 'box-shadow': '0 0 0 1px rgba(0, 0, 0, .5)',
+        });
+      },
       hide() {
         css(box, { display: 'none' });
         css(label, { display: 'none' });
       },
+      fadeIn: () => box.animate({ opacity: [0, 1] }, 180),
       remove: () => host.remove(),
     };
   }
@@ -225,7 +242,7 @@
     const info = describe(el);
     const hint = findHint(el);
     hinted = hint?.el;
-    Object.assign(info, { hint: hint?.reason, jumped, reopened });
+    Object.assign(info, { hint: hint?.reason, jumped, reopened, atFrameTop: !parentInFrame(el), atPageTop: window === window.top && !parentInFrame(el) });
     lastPicked = el;
     stop();
     browser.runtime.sendMessage({ type: 'picked', info }).catch(() => {});
@@ -242,6 +259,24 @@
   function outline(el) {
     marker?.remove();
     marker = el ? flash(el, 5000) : null;
+  }
+
+  // Stays until the sidebar lets go of the port, which also happens when it is closed.
+  function frameSelected(port) {
+    const el = lastPicked;
+    if (!el) return;
+    const shown = createOverlay();
+    let request = 0;
+    const follow = () => {
+      shown.frame(el);
+      request = requestAnimationFrame(follow);
+    };
+    follow();
+    shown.fadeIn();
+    port.onDisconnect.addListener(() => {
+      cancelAnimationFrame(request);
+      shown.remove();
+    });
   }
 
   function pickAgain(el) {
@@ -262,11 +297,17 @@
     }
   }
 
-  // false = this frame ends here, the parent has to be looked up in the frame around it
+  // null = this frame ends here, the parent has to be looked up in the frame around it
+  function parentInFrame(el) {
+    const parent = el && parentOf(el);
+    return window !== window.top && parent === document.documentElement ? null : parent;
+  }
+
   function pickParent() {
+    const parent = parentInFrame(lastPicked);
+    if (!parent && window === window.top) return false;
     trail.push(lastPicked);
-    const parent = lastPicked && parentOf(lastPicked);
-    if (!parent || (window !== window.top && parent === document.documentElement)) return false;
+    if (!parent) return false;
     pickAgain(parent);
     return true;
   }
@@ -291,7 +332,8 @@
     if (el) pickAgain(el);
   }
 
-  const outlineHint = (on) => outline(on ? hinted : null);
+  const targets = { hint: () => hinted, parent: () => parentInFrame(lastPicked), back: () => trail.at(-1) };
+  const outlineTarget = (target, on) => outline(on ? targets[target]() : null);
   const outlineFrame = (frameId, on) => outline(on ? findFrame(frameId) : null);
 
   function toggleListeners(method) {
@@ -329,5 +371,5 @@
     }
   }
 
-  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, outlineHint, outlineFrame, reopen };
+  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, frameSelected, outlineTarget, outlineFrame, reopen };
 })();

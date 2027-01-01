@@ -104,7 +104,7 @@
   function deepRoots(root, found = []) {
     found.push(root);
     for (const el of root.querySelectorAll('*')) {
-      if (el.openOrClosedShadowRoot) deepRoots(el.openOrClosedShadowRoot, found);
+      if (el.openOrClosedShadowRoot && el.localName !== 'tdm-overlay') deepRoots(el.openOrClosedShadowRoot, found);
     }
     return found;
   }

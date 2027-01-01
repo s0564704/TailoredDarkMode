@@ -45,6 +45,10 @@ test('steps get readable names', () => {
   assert.equal(label([], [edit({ 'background-color': '@surface' })]), 'background color: surface');
   assert.equal(label([edit({ 'background-color': '@bg', top: '1px' })], plain), 'background color: reset');
   assert.equal(label(plain, [edit({ top: '1px' }, { css: 'a: b' })]), 'Custom CSS');
+  const [css, off] = [[edit({}, { css: 'a: b' })], [edit({}, { css: 'a: b', cssOff: true })]];
+  assert.equal(label(css, off), 'Custom CSS taken off');
+  assert.equal(label(off, css), 'Custom CSS applied');
+  assert.equal(label(css, [edit({})]), 'Custom CSS cleared');
   assert.equal(label(plain, [edit({ top: '1px' }, { enabled: false })]), 'Turned off');
   assert.equal(label(plain, [edit({ top: '1px' }, { path: '/x' })]), 'Only on /x');
   assert.equal(label(plain, [edit({ top: '1px' }, { inside: 'all' })]), 'Applied to all inside');

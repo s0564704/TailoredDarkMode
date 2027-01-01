@@ -29,16 +29,16 @@
     <section class="target">
       <code id="target"></code>
       <p id="count"></p>
-      <div id="reach" class="row">
+      <div id="reach">
         <div class="segmented">
           <button id="use-single">Only this</button>
           <button id="use-similar">All similar</button>
         </div>
+        <button id="back" data-icon="back" title="Select the element picked before" disabled>Back</button>
         <button id="use-parent" data-icon="parent" title="Select the element around this one">Parent</button>
       </div>
       <div id="hint" class="row" hidden>
         <p id="hint-text"></p>
-        <button id="back" title="Select the element picked before">Back</button>
         <button id="use-hint" data-icon="parent">Select it</button>
       </div>
       <div class="spread">
@@ -55,7 +55,7 @@
     <section><h2>Actions</h2><div id="actions" class="tiles"></div></section>
     <section><h2>Style as</h2><div id="roles" class="tiles"></div></section>
     <section>
-      <h2>Colors</h2>
+      <h2>Colors and border</h2>
       <div id="colors"></div>
       <details id="more-colors"><summary>Outline and icons <b class="badge"></b></summary><div id="colors-more"></div></details>
     </section>
@@ -69,7 +69,12 @@
     <section class="advanced">
       <details id="layout-box"><summary>Size and position <b class="badge"></b></summary><div id="layout"></div></details>
       <details id="css-box"><summary>Custom CSS <b class="badge"></b></summary>
-        <textarea id="css" rows="3" spellcheck="false" aria-label="Custom CSS" placeholder="letter-spacing: 1px; color: @muted;"></textarea>
+        <textarea id="css" rows="3" spellcheck="false" aria-label="Custom CSS" aria-describedby="css-hints" placeholder="letter-spacing: 1px; color: @muted;"></textarea>
+        <ul id="css-hints" aria-live="polite"></ul>
+        <div class="row">
+          <button id="css-toggle" disabled>Remove</button>
+          <button id="css-clear" title="Empty the field" disabled>Clear</button>
+        </div>
       </details>
       <details id="scope-box"><summary>Selector and path <b class="badge"></b></summary>
         <label class="stack"><span>Selector</span><textarea id="selector" rows="2" spellcheck="false"></textarea></label>
@@ -80,6 +85,7 @@
 
     <footer>
       <button id="delete" class="icon-button" data-icon="remove" title="Delete this edit" aria-label="Delete this edit"></button>
+      <button id="cancel" title="Discard everything changed since this element was picked or opened">Cancel</button>
       <button id="done" class="primary">Save and close</button>
     </footer>
   </main>
@@ -133,6 +139,7 @@
   <script src="../lib/history.js"></script>
   <script src="../lib/palette-file.js"></script>
   <script src="../lib/rules.js"></script>
+  <script src="../lib/css-hints.js"></script>
   <script src="../lib/store.js"></script>
   <script src="icons.js"></script>
   <script src="sidebar.js"></script>

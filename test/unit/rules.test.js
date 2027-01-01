@@ -70,11 +70,18 @@ test('recognises StyleX classes by the company they keep', () => {
 test('an edit can reach inside without beating edits on the children', () => {
   const edit = { selector: '#a, .b', props: { color: 'red' } };
   const block = ' {\n  color: red !important;\n}\n';
-  assert.equal(R.editToCss({ ...edit, inside: 'children' }), `#a, .b${block}:where(#a, .b) > *${block}`);
-  assert.equal(R.editToCss({ ...edit, inside: 'all' }), `#a, .b${block}:where(#a, .b) *${block}`);
+  assert.equal(R.editToCss({ ...edit, inside: 'children' }), `#a, .b${block}:where(#a, .b) > :not(:where(tdm-overlay))${block}`);
+  assert.equal(R.editToCss({ ...edit, inside: 'all' }), `#a, .b${block}:where(#a, .b) :not(:where(tdm-overlay))${block}`);
   assert.equal(R.editToCss({ ...edit, selector: 'a::before', inside: 'all' }), `a::before${block}`);
   assert.equal(R.sanitizeEdits([{ ...edit, inside: 'all' }])[0].inside, 'all');
   assert.ok(!('inside' in R.sanitizeEdits([{ ...edit, inside: 'x' }])[0]));
+});
+
+test('custom CSS that is off the page is kept but not used', () => {
+  const edit = { selector: 'a', props: { color: 'red' }, css: 'top: 0', cssOff: true };
+  assert.ok(!R.editToCss(edit).includes('top'));
+  const [saved] = R.sanitizeEdits([edit]);
+  assert.deepEqual([saved.css, saved.cssOff], ['top: 0', true]);
 });
 
 test('dimmed media works with the base off and gives way to single edits', () => {
