@@ -33,6 +33,8 @@ export async function launch({ pages, css = {}, headers = () => ({}), host = 'lo
   const options = new firefox.Options().addArguments('-headless', '--width=1200', '--height=900')
     .setPreference('extensions.webextensions.uuids', JSON.stringify({ 'tailored-dark-mode@local': UUID }))
     .setPreference('network.dns.localDomains', host)
+    .setPreference('media.volume_scale', '0.0') // No sound from test pages.
+    .setPreference('media.autoplay.default', 5)
     .setPreference('extensions.background.idle.timeout', idle);
   const closeServers = () => {
     for (const server of [site, cdn]) {

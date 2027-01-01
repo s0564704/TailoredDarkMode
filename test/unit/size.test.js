@@ -55,3 +55,15 @@ test('reads and steps sizes', () => {
   assert.deepEqual(['600', ' 50% ', '1.5REM', '.5em', '', 'abc', '-5', '10pt'].map(parse), ['600px', '50%', '1.5rem', '0.5em', '', null, null, null]);
   assert.deepEqual([step('600px', 1), step('50%', -1), step('1.5rem', 1), step('5px', -1)], ['610px', '45%', '2.5rem', '5px']);
 });
+
+test('an exact size wins over limits of the page and leaves nothing behind', () => {
+  const S = globalThis.TDM.size;
+  const exact = S.setExact({ color: 'red' }, 'width', '300px', { 'min-width': '400px' });
+  assert.deepEqual(exact, { color: 'red', width: '300px', 'max-width': 'none', 'min-width': '0', 'box-sizing': 'border-box', flex: 'none' });
+  assert.equal(S.minimum(exact, 'width'), '');
+  const both = S.setExact(exact, 'height', '50px');
+  assert.deepEqual(S.setExact(both, 'height', ''), exact);
+  assert.deepEqual(S.setExact(exact, 'width', ''), { color: 'red' });
+  assert.deepEqual(S.toggleFull(S.toggleFull(exact, 'width'), 'width'), { color: 'red' });
+  assert.deepEqual(S.describe(exact).map((d) => d.done), ['300px wide']);
+});

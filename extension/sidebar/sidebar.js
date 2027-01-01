@@ -1,20 +1,23 @@
-const { presets, border, size, rules, store, paletteFile, history } = TDM;
+const { presets, border, float, size, rules, store, paletteFile, history } = TDM;
 const $ = (id) => document.getElementById(id);
 
 const MAIN_COLORS = { 'background-color': 'Background', color: 'Text', 'border-color': 'Border' };
 const MORE_COLORS = { 'outline-color': 'Outline', fill: 'Icon fill', stroke: 'Icon stroke' };
 const BORDER_SIDES = { all: 'All sides', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 const CORNERS = { square: ['Square', '0'], slight: ['Slightly rounded', '6px'], round: ['Rounded', '12px'], pill: ['Pill or circle', '999px'] };
+const POSITIONS = [['static', 'normal'], ['relative', 'relative'], ['absolute', 'absolute'], ['fixed', 'fixed, stays in the window'], ['sticky', 'sticky, stays at the top']];
+const RATIOS = { '16:9': 16 / 9, '4:3': 4 / 3, '3:2': 3 / 2, '1:1': 1, '9:16': 9 / 16, '21:9': 21 / 9 };
+const TILES = { actions: 'actions', styles: 'roles' };
 const LENGTHS = [
   'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'padding', 'margin',
   'font-size', 'border-width', 'border-radius', 'top', 'right', 'bottom', 'left',
 ];
 const LAYOUT_PROPS = {
   display: ['none', 'block', 'inline-block', 'inline', 'flex', 'inline-flex', 'grid', 'contents'],
-  position: ['static', 'relative', 'absolute', 'fixed', 'sticky'],
+  position: POSITIONS,
   top: null, right: null, bottom: null, left: null,
   'z-index': null,
-  width: null, height: null, 'min-width': null, 'min-height': null, 'max-width': null, 'max-height': null,
+  'min-width': null, 'min-height': null, 'max-width': null, 'max-height': null,
   padding: null, margin: null, 'font-size': null,
   'border-width': null, 'border-style': ['none', 'solid', 'dashed', 'dotted'],
   'box-shadow': null,
@@ -22,6 +25,12 @@ const LAYOUT_PROPS = {
   opacity: null,
   visibility: ['visible', 'hidden'],
 };
+
+// Only for actions and styles, an element has its tiles for these.
+const EFFECTS = [
+  ['filter', [['invert(1) hue-rotate(180deg)', 'invert'], ['grayscale(1)', 'gray'], ['brightness(0.6)', 'darker'], ['blur(4px)', 'blurred']]],
+  ['background-image', ['none'], 'bg image'],
+];
 
 const HINTS = {
   same: 'There is a wrapper of the same size around this.',
@@ -48,12 +57,19 @@ let carried = null; // edit whose changes move to the next selected element
 let trail = []; // frame ids of the elements picked before
 let picking = false;
 let nextPreview = 0;
+let arranging = null; // 'actions' or 'styles' while a click on a tile edits it
+let draft = null; // { kind, id, props } of the action or style in the form, id null = new
+let popNext = null; // preset for the frame around the picked element, once that is selected
 let typing = null; // { steps, apply, hint } while custom CSS is typed: history before it, and its timers
 let accepted = null; // the picked element whose frame was taken away
 let peeking = false; // the mouse came back to the button, which shows the frame again
 let marked = null; // { picked, port }, the port keeps the frame around the element on the page
 let steps = null; // history of this site, see lib/history.js
 let loads = 0;
+let dragging = false; // in the small window of the sidebar
+let redrawStage = null; // shows newly measured sizes in it
+let measuring = [];
+const locks = new Map(); // edit id -> { on, ratio } of elements that keep their aspect ratio
 
 const hasChanges = (e) => Object.keys(e.props).length > 0 || !!e.css.trim();
 const isSaved = () => site.edits.some((e) => e.id === edit?.id);
@@ -76,18 +92,67 @@ function changeEdit(change, before) {
   }, '', before);
 }
 
-function setProp(prop, value) {
+// Many small steps in a row, such as moving by pixels, are one step in the history.
+let series = null; // { name, steps: before the first one, latest: after the last one, until }
+function joinSeries(name) {
+  const key = `${name} ${edit.id}`;
+  const goesOn = series?.name === key && series.latest === steps && Date.now() < series.until;
+  if (goesOn) steps = series.steps;
+  else series = { name: key, steps };
+  series.until = Date.now() + (dragging ? 60000 : 1000);
+  return goesOn ? history.current(steps) : undefined;
+}
+
+const markSeries = () => { series.latest = steps; }; // Anything else in between ends it.
+
+// What a row of controls changes: the picked element, or the action or style in the form.
+const onElement = {
+  rows: ':is(#place, #colors, #colors-more, #corners, #layout)',
+  get props() { return edit.props; },
+  get computed() { return picked?.computed; },
+  change: (change, kind) => {
+    const before = kind && joinSeries(kind);
+    const saved = changeEdit((e) => { e.props = change(e.props); }, before);
+    if (kind) markSeries();
+    return saved.then(renderProps);
+  },
+};
+const inDraft = {
+  rows: '#preset-controls',
+  get props() { return draft.props; },
+  computed: undefined,
+  async change(change) {
+    draft.props = change({ ...draft.props });
+    $('preset-css').value = presets.toCss(draft.props);
+    showHints('preset-hints', [], []);
+    renderDraft();
+  },
+};
+
+function setProp(target, prop, value) {
   const [, part] = /^border-(color|width|style)$/.exec(prop) || [];
-  return changeEdit((e) => {
-    if (size.AXES.includes(prop)) e.props = size.clear(e.props, prop);
-    if (part) e.props = border.set(e.props, part, value, picked?.computed);
-    else if (value) e.props[prop] = value;
-    else delete e.props[prop];
+  return target.change((props) => {
+    if (part) return border.set(props, part, value, target.computed);
+    const { [prop]: old, ...next } = size.AXES.includes(prop) ? size.clear(props, prop) : props;
+    return value ? { ...next, [prop]: value } : next;
   });
 }
 
+function renderRows(target, render) {
+  const active = document.activeElement;
+  const focused = active?.closest(`${target.rows} [data-prop]`)?.dataset.prop;
+  const button = active?.dataset.step ? `[data-step="${active.dataset.step}"]` : ':is(.choice, select, input)';
+  render();
+  if (focused) document.querySelector(`${target.rows} [data-prop="${focused}"] ${button}`)?.focus();
+}
+
+const mainRows = (target) => [
+  ...Object.entries(MAIN_COLORS).map((row) => colorRow(target, row)), borderSides(target),
+];
+const cornerRows = (target) => [layoutRow(target, ['border-radius', null, 'Radius']), cornerShapes(target)];
+
 function element(tag, props = {}, ...children) {
-  const el = Object.assign(document.createElement(tag), props);
+  const el = Object.assign(document.createElement(tag), tag === 'button' ? { type: 'button' } : {}, props);
   el.append(...children);
   return el;
 }
@@ -95,10 +160,10 @@ function element(tag, props = {}, ...children) {
 const options = (values, selected) => values.map(([value, text]) =>
   element('option', { value, textContent: text, selected: value === selected }));
 
-function propRow(prop, label, inputs) {
-  const isSet = prop in edit.props;
+function propRow(target, prop, label, inputs) {
+  const isSet = prop in target.props;
   const reset = element('button', { className: 'reset', textContent: '×', title: `Reset ${label}` });
-  reset.addEventListener('click', () => setProp(prop, '').then(renderProps));
+  reset.addEventListener('click', () => setProp(target, prop, ''));
   const row = element('div', { className: `prop${isSet ? ' set' : ''}` },
     element('span', { textContent: label }), element('div', { className: 'inputs' }, ...inputs), reset);
   row.dataset.prop = prop;
@@ -170,43 +235,43 @@ function onChoicesKey(e) {
   target?.focus();
 }
 
-function colorRow([prop, label]) {
-  const value = edit.props[prop] || '';
+function colorRow(target, [prop, label]) {
+  const value = target.props[prop] || '';
   const isCustom = value && !value.startsWith('@') && value !== 'transparent';
-  const drawn = prop === 'border-color' && border.sides(edit.props).length;
+  const drawn = prop === 'border-color' && border.sides(target.props).length;
   const select = colorDropdown(label, [
-    drawn ? { value: '', text: 'default', color: slotColor('@border') } : { value: '', text: 'unchanged', color: picked?.computed[prop] },
+    drawn ? { value: '', text: 'default', color: slotColor('@border') } : { value: '', text: 'unchanged', color: target.computed?.[prop] },
     ...Object.entries(palettes[paletteName].colors).map(([name, color]) => ({ value: `@${name}`, text: name, color })),
     { value: 'transparent', text: 'transparent' },
     { value: 'custom', text: 'custom…', color: isCustom ? value : RAINBOW },
   ], isCustom ? 'custom' : value, (choice) => {
-    setProp(prop, choice === 'custom' ? '#61afef' : choice).then(renderProps);
+    setProp(target, prop, choice === 'custom' ? '#61afef' : choice);
   });
-  if (!isCustom) return propRow(prop, label, [select]);
+  if (!isCustom) return propRow(target, prop, label, [select]);
 
   const text = element('input', { type: 'text', value });
   text.setAttribute('aria-label', `${label} custom color`);
   const wheel = element('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#61afef' });
   wheel.setAttribute('aria-label', `${label} color wheel`);
-  wheel.addEventListener('change', () => setProp(prop, wheel.value).then(renderProps));
+  wheel.addEventListener('change', () => setProp(target, prop, wheel.value));
   text.addEventListener('change', () => {
     const ok = CSS.supports(prop, text.value);
     text.classList.toggle('invalid', !ok);
-    if (ok) setProp(prop, text.value).then(renderProps);
+    if (ok) setProp(target, prop, text.value);
   });
-  return propRow(prop, label, [wheel, select, text]);
+  return propRow(target, prop, label, [wheel, select, text]);
 }
 
-function iconGroup(name, key, items) {
-  const group = element('div', { className: 'sides' }, ...items.map(({ id, label, icon: image, pressed, onClick }) => {
+function iconGroup(target, name, key, items, className = 'sides') {
+  const group = element('div', { className }, ...items.map(({ id, label, icon: image, pressed, onClick, text }) => {
     const button = element('button', { title: label }, icon(image));
+    if (text) button.append(element('span', { textContent: text }));
     button.dataset[key] = id;
-    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-label', text || label);
     button.setAttribute('aria-pressed', pressed);
     button.addEventListener('click', async () => {
       await onClick();
-      renderProps();
-      document.querySelector(`.sides [data-${key}="${id}"]`)?.focus();
+      document.querySelector(`${target.rows} [data-${key}="${id}"]`)?.focus();
     });
     return button;
   }));
@@ -215,32 +280,420 @@ function iconGroup(name, key, items) {
   return group;
 }
 
-function borderSides() {
-  const on = border.sides(edit.props);
-  return iconGroup('Border sides', 'side', Object.entries(BORDER_SIDES).map(([side, label]) => ({
+function borderSides(target) {
+  const on = border.sides(target.props);
+  return iconGroup(target, 'Border sides', 'side', Object.entries(BORDER_SIDES).map(([side, label]) => ({
     id: side,
     label,
     icon: `border-${side}`,
     pressed: side === 'all' ? on.length === 4 : on.includes(side),
-    onClick: () => changeEdit((e) => { e.props = border.toggle(e.props, side); }),
+    onClick: () => target.change((props) => border.toggle(props, side)),
   })));
 }
 
-function cornerShapes() {
-  return iconGroup('Corner shapes', 'corner', Object.entries(CORNERS).map(([id, [label, radius]]) => {
-    const pressed = edit.props['border-radius'] === radius;
-    return { id, label, icon: `corner-${id}`, pressed, onClick: () => setProp('border-radius', pressed ? '' : radius) };
+// Sticky has no effect without a distance, so it starts at the top.
+function setPosition(props, value) {
+  const { position: old, [float.STUCK]: stuck, ...next } = float.isPopout(props) ? float.clear(props) : props;
+  if (old === 'sticky' && next.top === '0') delete next.top;
+  if (!value) return next;
+  const placed = ['top', 'right', 'bottom', 'left'].some((side) => side in next);
+  return { ...next, position: value, ...(value === 'sticky' && !placed ? { top: '0' } : {}) };
+}
+
+const DIRECTIONS = { left: ['Left', -1, 0], up: ['Up', 0, -1], down: ['Down', 0, 1], right: ['Right', 1, 0] };
+const shiftOf = ({ translate = '' }) => translate.split(' ').map((n) => parseFloat(n) || 0).concat(0, 0).slice(0, 2);
+// Text runs cannot be moved or sized, pictures and fields can.
+const isTextRun = () => picked?.computed.display === 'inline' && !/^(?:img|video|canvas|svg|iframe|input|select|textarea|button|object|embed)$/.test(picked.tag);
+
+function asBox(target, props) {
+  return target === onElement && isTextRun() && !props.display ? { ...props, display: 'inline-block' } : props;
+}
+
+function shiftBy(target, x, y) {
+  return target.change((props) => {
+    if (float.isPopout(props)) return float.move(props, nudged(props, x, y));
+    const [left, top] = shiftOf(props);
+    return shiftTo(target, props, left + x, top + y);
+  }, 'move');
+}
+
+// A popout keeps the sides it is measured from.
+function nudged(props, x, y) {
+  const by = { left: x, right: -x, top: y, bottom: -y };
+  return Object.fromEntries(float.SIDES.filter((side) => side in props).map((side) => [side, `${Math.max(0, parseFloat(props[side]) + by[side])}px`]));
+}
+
+function shiftTo(target, { translate, ...props }, x, y) {
+  return x || y ? { ...asBox(target, props), translate: `${x}px ${y}px` } : props;
+}
+
+// Holding the mouse button goes on. Buttons are replaced meanwhile, so the window listens for the end.
+function onHold(button, act) {
+  button.addEventListener('click', (e) => { if (!e.detail) act(e); }); // keyboard
+  button.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    let held = true;
+    const stop = () => { held = false; };
+    for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, stop, { once: true });
+    (async () => {
+      await act(e);
+      await new Promise((done) => setTimeout(done, 350));
+      while (held && edit) {
+        await act(e);
+        await new Promise((done) => setTimeout(done, 60));
+      }
+    })();
+  });
+}
+
+function shiftRow(target) {
+  const shift = shiftOf(target.props);
+  const inputs = [['to the right', '→'], ['down', '↓']].map(([name, sign], i) => {
+    const input = element('input', { type: 'text', value: target.props.translate ? `${shift[i]}px` : '', placeholder: sign, title: `Pixels ${name}, negative for the other way` });
+    input.setAttribute('aria-label', input.title);
+    input.addEventListener('change', () => {
+      const ok = /^\s*(?:-?\d+(?:\.\d+)?\s*(?:px)?)?\s*$/i.test(input.value);
+      input.classList.toggle('invalid', !ok);
+      if (!ok) return;
+      const value = parseFloat(input.value) || 0;
+      target.change((props) => shiftTo(target, props, ...shiftOf(props).with(i, value)));
+    });
+    return input;
+  });
+  return propRow(target, 'translate', 'Moved by', inputs);
+}
+
+const isMedia = (target) => target === onElement && /^(?:img|video|canvas|svg|iframe|picture)$/.test(picked?.tag);
+const lockKey = (target) => (target === onElement ? edit.id : 'draft');
+const keepsRatio = (target) => {
+  const choice = float.isPopout(target.props) ? target.props[float.RATIO] : '';
+  return choice ? choice === 'keep' : locks.get(lockKey(target))?.on ?? isMedia(target);
+};
+
+// Where the element is now. An action or style in the form has none, so it shows an example.
+function boxOf(target) {
+  const now = target === onElement && picked && (picked.now || picked.box);
+  if (now?.view) return now;
+  const px = (axis, other) => (/px$/.test(target.props[axis]) ? parseFloat(target.props[axis]) : now?.[axis] || other);
+  return { left: 0, top: 0, width: px('width', 240), height: px('height', 120), view: { width: 1280, height: 720 } };
+}
+
+function ratioText(ratio) {
+  for (let down = 1; down <= 20; down++) {
+    const across = Math.round(ratio * down);
+    if (across && across <= 21 && Math.abs(across / down / ratio - 1) < 0.006) return `${across}:${down}`;
+  }
+  return ratio >= 1 ? `${ratio.toFixed(2)}:1` : `1:${(1 / ratio).toFixed(2)}`;
+}
+
+// Rounded sizes would change the shape a little with every step, so it is remembered.
+function lockedRatio(target) {
+  const { width, height } = boxOf(target);
+  const popped = float.isPopout(target.props);
+  const known = !popped && locks.get(lockKey(target))?.ratio;
+  const ratio = known || width / height || 1;
+  if (!popped) locks.set(lockKey(target), { on: true, ratio });
+  return ratio;
+}
+
+function resize(target, sizes) {
+  return target.change((props) => {
+    if (float.isPopout(props)) return float.move(props, sizes);
+    const next = Object.entries(sizes).reduce((all, [axis, value]) => size.setExact(all, axis, value, target.computed), props);
+    return Object.values(sizes).some(Boolean) ? asBox(target, next) : next;
+  }, 'size');
+}
+
+const px = (n) => `${Math.max(1, Math.round(n))}px`;
+const byRatio = (axis, value, ratio) => (axis === 'width' ? { height: px(value / ratio) } : { width: px(value * ratio) });
+
+async function setSize(target, axis, value) {
+  const other = axis === 'width' ? 'height' : 'width';
+  if (!value) return resetSize(target, keepsRatio(target) ? [axis, other] : [axis]);
+  if (!keepsRatio(target)) return resize(target, { [axis]: value });
+  const followsWidth = float.isPopout(target.props) && isMedia(target) && !target.props.height;
+  if (followsWidth && axis === 'width') return resize(target, { width: value });
+  const ratio = lockedRatio(target);
+  if (value.endsWith('px')) return resize(target, { [axis]: value, ...byRatio(axis, parseFloat(value), ratio) });
+  await resize(target, { [axis]: value });
+  if (target !== onElement || !picked) return;
+  const id = edit.id;
+  await new Promise((done) => setTimeout(done, 200)); // Only the page knows how much 50% is.
+  await measure();
+  if (edit?.id === id && target.props[axis] === value) await resize(target, byRatio(axis, boxOf(target)[axis], ratio));
+}
+
+// How a popout starts: no wider than the element was on the page.
+function usualPopout() {
+  const { props } = presets.get('actions').popout || { props: { width: '480px', right: '16px', bottom: '16px' } };
+  const was = picked && !picked.reopened && !picked.wasPopped ? picked.box.width : Infinity;
+  return was < parseFloat(props.width) ? { ...props, width: `${Math.max(160, Math.round(was))}px` } : props;
+}
+
+function resetSize(target, axes) {
+  const lock = locks.get(lockKey(target));
+  if (lock) delete lock.ratio;
+  return target.change((props) => {
+    if (float.isPopout(props)) return float.move(props, Object.fromEntries(axes.map((axis) => [axis, usualPopout()[axis] || ''])));
+    return axes.reduce((all, axis) => {
+      const { [axis]: gone, ...next } = size.clear(all, axis);
+      return size.setExact(next, axis, '');
+    }, props);
+  });
+}
+
+function resetPlace(target) {
+  locks.delete(lockKey(target));
+  return target.change((props) => {
+    if (float.isPopout(props)) {
+      const { [float.RATIO]: ratio, height, top, left, ...rest } = props;
+      const { width = '480px', right = '16px', bottom = '16px' } = usualPopout();
+      return { ...rest, width, right, bottom };
+    }
+    const { translate, [float.STUCK]: stuck, ...next } = props;
+    return size.AXES.reduce((all, axis) => {
+      const { [axis]: gone, ...rest } = size.clear(all, axis);
+      return size.setExact(rest, axis, '');
+    }, next);
+  });
+}
+
+function isPlaced(props) {
+  if (!float.isPopout(props)) return ['translate', 'width', 'height', float.STUCK].some((prop) => prop in props);
+  const usual = usualPopout();
+  return ['width', 'height', ...float.SIDES, float.RATIO].some((prop) => (props[prop] || '') !== (usual[prop] || ''));
+}
+
+function exactSize(target, axis) {
+  const name = axis === 'width' ? 'Width' : 'Height';
+  const now = () => (target === onElement && picked ? px(boxOf(target)[axis]) : '');
+  const input = element('input', { type: 'text', value: target.props[axis] || '', placeholder: now() || 'unchanged', spellcheck: false, autocomplete: 'off', title: 'px, %, vh, vw, rem or em. Empty = unchanged' });
+  input.dataset.axis = axis;
+  input.setAttribute('aria-label', name);
+  const stepBy = (e, direction) => {
+    const from = size.parse(target.props[axis] || '') || now() || '100px';
+    const fine = e.shiftKey && from.endsWith('px');
+    return setSize(target, axis, fine ? px(parseFloat(from) + direction) : size.step(from, direction));
+  };
+  const step = (text, id, direction) => {
+    const button = element('button', { textContent: text, title: `${direction < 0 ? 'Smaller' : 'Bigger'}, with Shift by 1 px. Hold to go on` });
+    button.dataset.step = id;
+    button.setAttribute('aria-label', `${direction < 0 ? 'Decrease' : 'Increase'} ${axis}`);
+    onHold(button, (e) => stepBy(e, direction));
+    return button;
+  };
+  input.addEventListener('change', () => {
+    const text = input.value.trim();
+    const value = /^(?:auto|fit-content|min-content|max-content)$/i.test(text) ? text.toLowerCase() : size.parse(text);
+    input.classList.toggle('invalid', value === null);
+    if (value === null) return;
+    if (value && !size.parse(value)) setProp(target, axis, value);
+    else setSize(target, axis, value);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    stepBy(e, e.key === 'ArrowUp' ? 1 : -1);
+  });
+  const reset = element('button', { className: 'reset', textContent: '×', title: `Reset ${axis}` });
+  reset.setAttribute('aria-label', reset.title);
+  reset.addEventListener('click', () => resetSize(target, [axis]));
+  const isSet = axis in target.props && !(float.isPopout(target.props) && target.props[axis] === usualPopout()[axis]);
+  const field = element('div', { className: isSet ? 'set' : '' }, element('p', { className: 'sub' }, name, reset),
+    element('div', { className: 'stepper' }, step('−', 'less', -1), input, step('+', 'more', 1)));
+  field.dataset.prop = axis;
+  return field;
+}
+
+function ratioRow(target) {
+  const on = keepsRatio(target);
+  const lock = element('button', { className: 'lock', title: on ? 'Width and height change together' : 'Width and height change on their own' }, icon(on ? 'lock' : 'unlock'));
+  lock.setAttribute('aria-label', 'Keep the aspect ratio');
+  lock.setAttribute('aria-pressed', on);
+  lock.addEventListener('click', async () => {
+    if (!float.isPopout(target.props)) {
+      locks.set(lockKey(target), { on: !on });
+      if (!on) lockedRatio(target);
+      if (target === onElement) renderProps(); else renderDraft();
+    } else await target.change((props) => float.move(props, { [float.RATIO]: on ? 'free' : 'keep', ...(!on && isMedia(target) ? { height: '' } : {}) }));
+    document.querySelector(`${target.rows} .lock`)?.focus();
+  });
+  const list = element('select', { title: 'Pick one to give the element this shape' },
+    element('option', { value: '' }), ...Object.keys(RATIOS).map((name) => element('option', { value: name, textContent: name })));
+  list.setAttribute('aria-label', 'Aspect ratio');
+  list.addEventListener('change', () => {
+    const ratio = RATIOS[list.value];
+    if (!ratio) return;
+    const { width } = boxOf(target);
+    const sizes = { width: px(width), height: px(width / ratio) };
+    if (float.isPopout(target.props)) sizes[float.RATIO] = 'keep';
+    else locks.set(lockKey(target), { on: true, ratio });
+    resize(target, sizes);
+  });
+  const row = element('div', { className: 'ratio' }, element('span', { textContent: 'Aspect ratio' }), list, lock);
+  row.dataset.prop = 'ratio';
+  return row;
+}
+
+// The element as a small window: drag it to move, its corner to resize. In a popout's case the frame is the browser window.
+function stage(target) {
+  const ghost = element('div', { className: 'ghost' });
+  const text = element('span');
+  const corner = element('div', { className: 'corner', title: 'Drag to resize' });
+  const mini = element('div', { className: 'mini', title: 'Drag to move' }, corner);
+  const arrows = Object.entries(DIRECTIONS).map(([id, [name, x, y]]) => {
+    const button = element('button', { className: `arrow ${id}`, title: `${name} by 10 px, with Shift by 1 px. Hold to go on` }, icon(`move-${id}`));
+    button.dataset.step = id;
+    button.setAttribute('aria-label', `Move ${name.toLowerCase()}`);
+    onHold(button, (e) => shiftBy(target, x * (e.shiftKey ? 1 : 10), y * (e.shiftKey ? 1 : 10)));
+    return button;
+  });
+  const area = element('div', { className: 'area' }, ghost, mini);
+  const box = element('div', { className: 'stage' }, area, ...arrows, text);
+  box.dataset.prop = 'move';
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', 'Move and resize');
+  box.addEventListener('keydown', (e) => {
+    const [, x, y] = DIRECTIONS[e.key.replace('Arrow', '').toLowerCase()] || [];
+    if (x === undefined) return;
+    e.preventDefault();
+    shiftBy(target, x * (e.shiftKey ? 1 : 10), y * (e.shiftKey ? 1 : 10));
+  });
+
+  let world = null; // the part of the page that is shown, in its pixels
+  const put = (el, { left, top, width, height }) => Object.assign(el.style, {
+    left: `${((left + width / 2 - world.left) / world.width) * 100}%`, top: `${((top + height / 2 - world.top) / world.height) * 100}%`,
+    width: `${(width / world.width) * 100}%`, height: `${(height / world.height) * 100}%`,
+  });
+  function draw(now = boxOf(target)) {
+    const popped = float.isPopout(target.props);
+    const [x, y] = popped ? [0, 0] : shiftOf(target.props);
+    const before = { left: now.left - x, top: now.top - y, width: now.width, height: now.height };
+    if (!dragging) {
+      if (popped) world = { left: 0, top: 0, width: now.view.width, height: now.view.height };
+      else {
+        const half = Math.max(now.width * 0.8 + Math.abs(x), (now.height * 0.8 + Math.abs(y)) * 2, 60);
+        world = { left: before.left + before.width / 2 - half, top: before.top + before.height / 2 - half / 2, width: half * 2, height: half };
+      }
+      area.style.setProperty('--shape', (world.width / world.height).toFixed(4));
+      box.classList.toggle('window', popped);
+      ghost.hidden = popped || (!x && !y);
+      put(ghost, before);
+    }
+    put(mini, now);
+    const shape = ratioText(now.width / now.height || 1);
+    text.textContent = `${Math.round(now.width)} × ${Math.round(now.height)}`;
+    return shape;
+  }
+
+  const drag = (handle, toBox, commit) => handle.addEventListener('pointerdown', (e) => {
+    if (e.button || dragging) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const start = { ...boxOf(target), shift: shiftOf(target.props), ratio: keepsRatio(target) ? lockedRatio(target) : 0 };
+    const scale = world.width / area.clientWidth;
+    let latest = null;
+    let busy = null;
+    dragging = true;
+    const run = async () => {
+      while (latest && edit) {
+        const next = latest;
+        latest = null;
+        await commit(start, next);
+        await new Promise((done) => setTimeout(done, 40));
+      }
+      busy = null;
+    };
+    const move = (event) => {
+      latest = toBox(start, (event.clientX - e.clientX) * scale, (event.clientY - e.clientY) * scale);
+      draw(latest);
+      busy ||= run();
+    };
+    const stop = async () => {
+      window.removeEventListener('pointermove', move);
+      for (const type of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(type, stop);
+      await busy;
+      dragging = false;
+      if (series) series.until = 0;
+      if (target === onElement) renderProps(); else renderDraft();
+    };
+    window.addEventListener('pointermove', move);
+    for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, stop);
+  });
+  drag(mini, (start, x, y) => {
+    const next = { ...start, left: start.left + x, top: start.top + y };
+    if (!float.isPopout(target.props)) return next;
+    next.left = Math.max(0, Math.min(next.left, start.view.width - start.width));
+    next.top = Math.max(0, Math.min(next.top, start.view.height - start.height));
+    return next;
+  }, (start, next) => target.change((props) => (float.isPopout(props) ? float.move(props, float.sides(next, next.view))
+    : shiftTo(target, props, Math.round(start.shift[0] + next.left - start.left), Math.round(start.shift[1] + next.top - start.top))), 'move'));
+  drag(corner, (start, x, y) => {
+    let width = Math.max(10, start.width + x);
+    let height = Math.max(10, start.height + y);
+    if (start.ratio) {
+      if (Math.abs(x) >= Math.abs(y * start.ratio)) height = width / start.ratio;
+      else width = height * start.ratio;
+    }
+    return { ...start, width, height };
+  }, (start, next) => {
+    const sizes = { width: px(next.width), height: px(next.height) };
+    if (!float.isPopout(target.props)) return resize(target, sizes);
+    if (start.ratio && isMedia(target) && !target.props.height) delete sizes.height;
+    return resize(target, { ...float.sides(next, next.view), ...sizes });
+  });
+  return { box, draw };
+}
+
+function placeRows(target) {
+  const { box, draw } = stage(target);
+  const reset = element('button', { className: 'link', id: target === onElement ? 'reset-place' : '', textContent: 'Reset', title: 'Back to the place and size the page gives it', disabled: !isPlaced(target.props) });
+  reset.addEventListener('click', () => resetPlace(target));
+  const ratio = ratioRow(target);
+  const rows = element('div', { className: 'widget' }, box,
+    element('div', { className: 'pair' }, exactSize(target, 'width'), exactSize(target, 'height')), ratio,
+    ...(float.isPopout(target.props) ? [] : [shiftRow(target)]), reset);
+  const redraw = () => {
+    ratio.querySelector('option').textContent = draw();
+    if (target !== onElement || !picked) return;
+    for (const input of rows.querySelectorAll('[data-axis]')) input.placeholder = px(boxOf(target)[input.dataset.axis]);
+  };
+  redraw();
+  if (target === onElement) redrawStage = redraw;
+  return [rows];
+}
+
+async function measure() {
+  const element = picked;
+  const now = element && await send({ type: 'measure' }, { frameId: element.frameId });
+  if (!now || picked !== element) return;
+  element.now = now;
+  if (!dragging) redrawStage?.();
+}
+
+// The page needs a moment for a change, and some animate it.
+function measureSoon() {
+  measuring.forEach(clearTimeout);
+  measuring = [60, 250, 800].map((ms) => setTimeout(measure, ms));
+}
+
+function cornerShapes(target) {
+  return iconGroup(target, 'Corner shapes', 'corner', Object.entries(CORNERS).map(([id, [label, radius]]) => {
+    const pressed = target.props['border-radius'] === radius;
+    return { id, label, icon: `corner-${id}`, pressed, onClick: () => setProp(target, 'border-radius', pressed ? '' : radius) };
   }));
 }
 
-function layoutRow([prop, choices, label = prop]) {
-  const value = edit.props[prop] || '';
-  const computed = picked?.computed[prop] || '';
+function layoutRow(target, [prop, choices, label = prop]) {
+  const value = target.props[prop] || '';
+  const computed = target.computed?.[prop] || '';
   let input;
   if (choices) {
-    input = element('select', {}, ...options([['', computed ? `unchanged (${computed})` : 'unchanged'], ...choices.map((c) => [c, c])], value));
+    const list = choices.map((c) => (Array.isArray(c) ? c : [c, c]));
+    if (value && !list.some(([v]) => v === value)) list.push([value, value]);
+    input = element('select', {}, ...options([['', computed ? `unchanged (${computed})` : 'unchanged'], ...list], value));
   } else {
-    input = element('input', { type: 'text', value, placeholder: computed, spellcheck: false });
+    input = element('input', { type: 'text', value, placeholder: computed || 'unchanged', spellcheck: false });
   }
   input.setAttribute('aria-label', label);
   input.addEventListener('change', () => {
@@ -248,23 +701,61 @@ function layoutRow([prop, choices, label = prop]) {
     if (LENGTHS.includes(prop)) next = next.replace(/(^|\s)(-?\d*\.?\d+)(?=\s|$)/g, (all, gap, n) => `${gap}${n}${n === '0' ? '' : 'px'}`);
     const ok = !next || CSS.supports(prop, next.replace(/@[a-z-]+/g, 'red'));
     input.classList.toggle('invalid', !ok);
-    if (ok) setProp(prop, next).then(renderProps);
+    if (ok && prop === 'position') target.change((props) => setPosition(props, next));
+    else if (ok) setProp(target, prop, next);
   });
-  return propRow(prop, label, [input]);
+  return propRow(target, prop, label, [input]);
 }
 
 const slotColor = (value) => palettes[paletteName].colors[value?.slice(1)] || '';
 
-function tile(id, preset, pressed, picture, change = (props) => presets.toggle(props, preset, picked?.computed)) {
-  const button = element('button', { title: preset.hint || '' }, picture, element('span', { textContent: preset.label }));
+function tile(kind, id, preset, pressed, picture, change = (props) => presets.toggle(props, preset, picked?.computed)) {
+  const editing = arranging === kind;
+  const button = element('button', { title: editing ? `Change or remove "${preset.label}"` : preset.hint || presets.toCss(preset.props || {}) },
+    picture, element('span', { textContent: preset.label }));
   button.dataset.preset = id;
-  button.setAttribute('aria-pressed', pressed);
+  if (!editing) button.setAttribute('aria-pressed', pressed);
   button.addEventListener('click', async () => {
-    const group = button.parentElement.id;
-    await changeEdit((e) => { e.props = change(e.props); });
+    if (editing) return openPreset(kind, id);
+    if (float.isPopout(preset.props)) await togglePopout(preset);
+    else await changeEdit((e) => { e.props = change(e.props); });
     renderProps();
-    $(group).querySelector(`[data-preset="${id}"]`)?.focus();
+    if (float.isPopout(edit.props) || (id === 'stick' && float.kind(edit))) {
+      const before = $('status').textContent;
+      $('status').textContent = `${before.startsWith('Only the picked') ? `${before.split('. ')[0].replace(/\.$/, '')}. ` : ''}Hold Ctrl on the page to move or resize it.`;
+    }
+    $(TILES[kind]).querySelector(`[data-preset="${id}"]`)?.focus();
   });
+  return button;
+}
+
+async function togglePopout(preset) {
+  const on = !float.isPopout(edit.props);
+  // Nothing can leave an embedded frame, so the whole frame pops out.
+  if (on && picked?.frameId) {
+    popNext = preset;
+    trail.push(picked.frameId);
+    await send({ type: 'pick-frame', frameId: picked.frameId });
+    return;
+  }
+  const { single } = picked || {};
+  if (on && single && edit.selector !== single && await send({ type: 'count', selector: edit.selector }, { frameId: 0 }) > 1) {
+    if (hasChanges(edit)) edit = site.edits.find((e) => e.selector === single) || { ...newEdit(), selector: single };
+    else edit.selector = single;
+    $('status').textContent = 'Only the picked element pops out, not all similar ones.';
+  }
+  await changeEdit((e) => {
+    e.props = presets.toggle(e.props, preset, picked?.computed);
+    if (on && e.props.width === preset.props.width) e.props.width = usualPopout().width;
+  });
+  renderEditor();
+}
+
+const newEdit = () => ({ id: crypto.randomUUID(), selector: '', path: '', enabled: true, props: {}, css: '' });
+
+function addTile(kind) {
+  const button = element('button', { className: 'add', title: 'Make a new one from the changes of this element' }, icon('add'), element('span', { textContent: 'New' }));
+  button.addEventListener('click', () => openPreset(kind, null));
   return button;
 }
 
@@ -316,17 +807,106 @@ function renderSize() {
 }
 
 function renderTiles() {
-  const actions = presets.active(edit.props, presets.ACTIONS);
-  const styles = presets.active(edit.props, presets.STYLES);
-  const fills = size.AXES.map((axis) => {
-    const fill = size.FILLS[axis];
-    return tile(fill.id, fill, size.isFull(edit.props, axis), icon(fill.id),
-      (props) => size.toggleFull(props, axis, axis === 'width' || picked?.box.canFillHeight));
+  const tiles = (kind, picture) => {
+    const all = presets.get(kind);
+    const active = presets.active(edit.props, all);
+    return Object.entries(all).map(([id, preset]) => {
+      const axis = size.AXES.find((a) => size.FILLS[a].id === id);
+      if (!axis) return tile(kind, id, preset, active.includes(id), picture(id, preset));
+      return tile(kind, id, preset, size.isFull(edit.props, axis), icon(id),
+        (props) => size.toggleFull(props, axis, axis === 'width' || picked?.box.canFillHeight));
+    });
+  };
+  const actions = [...tiles('actions', (id) => icon(presets.isBuiltIn('actions', id) ? id : 'own')), addTile('actions')];
+  // Three in a row; what is left over shares the last rows in pairs.
+  const pairs = [0, 4, 2][actions.length % 3];
+  actions.slice(-pairs || actions.length).forEach((button) => button.classList.add('wide'));
+  $('actions').replaceChildren(...actions);
+  $('roles').replaceChildren(...tiles('styles', (id, preset) => styleSample(preset)), addTile('styles'));
+  for (const [kind, box] of Object.entries(TILES)) {
+    const on = arranging === kind;
+    $(box).classList.toggle('arranging', on);
+    const toggle = document.querySelector(`[data-arrange=${kind}]`);
+    toggle.textContent = on ? 'Done' : 'Edit';
+    toggle.setAttribute('aria-pressed', on);
+    document.querySelector(`[data-restore=${kind}]`).hidden = !on || !Object.keys(presets.getOwn()[kind]).some((id) => presets.isBuiltIn(kind, id));
+  }
+}
+
+function openPreset(kind, id) {
+  const preset = id && presets.get(kind)[id];
+  const fixed = !!id && presets.isFixed(id);
+  const noun = kind === 'actions' ? 'action' : 'style';
+  const props = preset?.props || Object.fromEntries([...Object.entries(edit.props), ...rules.splitDeclarations(edit.cssOff ? '' : edit.css)]);
+  draft = { kind, id, props };
+  $('preset-title').textContent = id ? `Edit ${noun}` : `New ${noun}`;
+  $('preset-note').textContent = fixed ? 'This one works out the size for each element, so it can only be removed.'
+    : id ? 'Elements that already use it stay as they are.' : 'Starts with the changes of this element.';
+  $('preset-name').value = preset?.label || '';
+  $('preset-name').disabled = fixed;
+  $('preset-css').value = fixed ? '' : presets.toCss(props);
+  $('preset-body').hidden = $('preset-save').hidden = fixed;
+  $('preset-delete').hidden = !id;
+  $('preset-delete').textContent = 'Remove';
+  $('preset-hints').replaceChildren();
+  if (!fixed) {
+    const used = (rows) => rows.some(([prop]) => prop in props);
+    $('preset-more').open = used(Object.entries(MORE_COLORS));
+    $('preset-corners-box').open = 'border-radius' in props;
+    $('preset-layout-box').open = kind === 'actions' || used([...EFFECTS, ...Object.entries(LAYOUT_PROPS)]);
+    showPresetMode('controls');
+  }
+  $(TILES[kind]).after($('preset-form'));
+  $('preset-form').hidden = false;
+  $('preset-form').scrollIntoView({ block: 'nearest' });
+  $(fixed ? 'preset-delete' : 'preset-name').focus();
+}
+
+function closePreset() {
+  draft = null;
+  $('preset-form').hidden = true;
+  for (const id of ['preset-place', 'preset-corners', 'preset-colors', 'preset-colors-more', 'preset-layout']) $(id).replaceChildren();
+}
+
+function showPresetMode(mode) {
+  document.querySelector(`[name="preset-mode"][value=${mode}]`).checked = true;
+  $('preset-controls').hidden = mode !== 'controls';
+  $('preset-css').hidden = mode !== 'css';
+  if (mode === 'controls') renderDraft();
+}
+
+function renderDraft() {
+  renderRows(inDraft, () => {
+    if (!dragging) $('preset-place').replaceChildren(...placeRows(inDraft));
+    $('preset-colors').replaceChildren(...mainRows(inDraft));
+    $('preset-corners').replaceChildren(...cornerRows(inDraft));
+    $('preset-colors-more').replaceChildren(...Object.entries(MORE_COLORS).map((row) => colorRow(inDraft, row)));
+    $('preset-layout').replaceChildren(...[...EFFECTS, ...Object.entries(LAYOUT_PROPS)].map((row) => layoutRow(inDraft, row)));
   });
-  const tiles = Object.entries(presets.ACTIONS).map(([id, p]) => tile(id, p, actions.includes(id), icon(id)));
-  tiles.splice(-2, 0, ...fills);
-  $('actions').replaceChildren(...tiles);
-  $('roles').replaceChildren(...Object.entries(presets.STYLES).map(([id, p]) => tile(id, p, styles.includes(id), styleSample(p))));
+  const shown = new Set(['position', 'width', 'height', ...[...$('preset-controls').querySelectorAll('.prop')].map((row) => row.dataset.prop)]);
+  const rest = Object.keys(draft.props).filter((prop) => !shown.has(prop) && !/^border-(?:top|right|bottom|left)-(?:width|style|color)$/.test(prop));
+  $('preset-rest').textContent = rest.length ? `Only in CSS: ${rest.join(', ')}` : '';
+}
+
+async function changePresets(change) {
+  presets.use(await store.changePresets(change));
+  renderProps();
+  renderSite();
+}
+
+function readPresetCss() {
+  const css = $('preset-css').value;
+  return { props: Object.fromEntries(rules.splitDeclarations(css)), ...TDM.cssHints.check({ css }, cssBrowser()) };
+}
+
+// Shows what is wrong and returns the properties, or null.
+function readPreset() {
+  const { props, errors, notes } = readPresetCss();
+  if (!errors.length && !Object.keys(props).length) errors.push('Set at least one value.');
+  if ($('preset-controls').querySelector('.invalid') && !$('preset-controls').hidden) errors.unshift('Correct the field marked in red.');
+  if (!$('preset-name').value.trim()) errors.unshift('Give it a name.');
+  showHints('preset-hints', errors, notes);
+  return errors.length ? null : props;
 }
 
 const probe = document.createElement('i').style;
@@ -336,20 +916,25 @@ function longhands(prop) {
   return [...probe];
 }
 
-const cssHints = () => TDM.cssHints.check(edit, {
+const cssBrowser = () => ({
   supports: (prop, value) => CSS.supports(prop, value),
   longhands,
   slots: Object.keys(palettes[paletteName].colors),
   labels: { ...MAIN_COLORS, ...MORE_COLORS, 'border-radius': 'Corners' },
 });
+const cssHints = () => TDM.cssHints.check(edit, cssBrowser());
+
+function showHints(id, errors, notes) {
+  $(id).replaceChildren(
+    ...errors.map((textContent) => element('li', { className: 'error', textContent })),
+    ...notes.map((textContent) => element('li', { textContent })),
+  );
+}
 
 function renderCssHints() {
   const { errors, notes } = cssHints();
   if (edit.cssOff) notes.length = 0; // It overwrites nothing while it is off the page.
-  $('css-hints').replaceChildren(
-    ...errors.map((textContent) => element('li', { className: 'error', textContent })),
-    ...notes.map((textContent) => element('li', { textContent })),
-  );
+  showHints('css-hints', errors, notes);
 }
 
 // Everything typed in one go is one step in the history, which grows with the text.
@@ -398,6 +983,7 @@ function renderBadges() {
   const badge = (id, text) => { $(id).querySelector('.badge').textContent = text || ''; };
   const count = (group) => Object.keys(edit.props).filter((prop) => prop in group).length;
   badge('more-colors', count(MORE_COLORS));
+  badge('corners-box', edit.props['border-radius']);
   badge('layout-box', count(LAYOUT_PROPS));
   const { errors } = cssHints();
   badge('css-box', !typing && errors.length ? `${errors.length} ${errors.length === 1 ? 'error' : 'errors'}` : edit.css.trim() && (edit.cssOff ? 'off' : 'set'));
@@ -406,10 +992,13 @@ function renderBadges() {
 
 function renderProps() {
   if (!edit) return;
-  const focused = document.activeElement?.closest('.prop')?.dataset.prop;
-  $('colors').replaceChildren(...Object.entries(MAIN_COLORS).map(colorRow), borderSides(), layoutRow(['border-radius', null, 'Corners']), cornerShapes());
-  $('colors-more').replaceChildren(...Object.entries(MORE_COLORS).map(colorRow));
-  $('layout').replaceChildren(...Object.entries(LAYOUT_PROPS).map(layoutRow));
+  renderRows(onElement, () => {
+    if (!dragging) $('place').replaceChildren(...placeRows(onElement));
+    $('colors').replaceChildren(...mainRows(onElement));
+    $('corners').replaceChildren(...cornerRows(onElement));
+    $('colors-more').replaceChildren(...Object.entries(MORE_COLORS).map((row) => colorRow(onElement, row)));
+    $('layout').replaceChildren(...Object.entries(LAYOUT_PROPS).map((row) => layoutRow(onElement, row)));
+  });
   renderTiles();
   renderSize();
   renderBadges();
@@ -417,7 +1006,7 @@ function renderProps() {
   if (!typing) renderCssHints();
   $('delete').disabled = !isSaved();
   $('move-up').hidden = !picked || !hasChanges(edit);
-  if (focused) document.querySelector(`.prop[data-prop="${focused}"] :is(.choice, select, input)`)?.focus();
+  measureSoon();
 }
 
 async function renderCount() {
@@ -460,7 +1049,11 @@ function renderEditor() {
   markSelected();
   $('editor').hidden = !edit;
   $('home').hidden = !!edit;
-  if (!edit) return;
+  if (!edit) {
+    arranging = null;
+    closePreset();
+    return;
+  }
   $('target').textContent = $('target').title = edit.selector;
   $('reach').hidden = !picked;
   renderHint();
@@ -621,13 +1214,17 @@ function onPicked(info, frameId) {
   picked = { ...info, frameId };
   edit = site.edits.find((e) => e.selector === info.single)
     || site.edits.find((e) => e.selector === info.similar)
-    || { id: crypto.randomUUID(), selector: /[.[#]/.test(info.similar) && !info.single.startsWith(info.similar) ? info.similar : info.single, path: '', enabled: true, props: {}, css: '' };
+    || { ...newEdit(), selector: /[.[#]/.test(info.similar) && !info.single.startsWith(info.similar) ? info.similar : info.single };
   picked.computed = border.original(picked.computed, edit.props);
+  picked.wasPopped = float.isPopout(edit.props);
   if (carried && info.jumped) dropCarried();
   carried = null;
   renderEditor();
   renderSite();
   if (info.jumped) previewNext();
+  const preset = info.jumped && popNext;
+  popNext = null;
+  if (preset && !float.isPopout(edit.props)) togglePopout(preset);
 }
 
 function dropCarried() {
@@ -761,8 +1358,10 @@ async function adoptChange() {
   site = next;
   steps = history.restore(steps, site);
   if (typing) typing.steps = steps;
-  edit = site.edits.find((e) => e.id === edit?.id) || (picked && edit);
+  // An edit that is gone was a popout put back on the page, its element stays selected.
+  edit = site.edits.find((e) => e.id === edit?.id) || (picked && edit && { ...edit, props: {} });
   renderSite();
+  renderProps();
   await store.saveHistory(host, steps);
 }
 
@@ -901,8 +1500,72 @@ $('done').addEventListener('click', () => {
   invalid.focus();
 });
 
+for (const button of document.querySelectorAll('[data-arrange]')) {
+  button.addEventListener('click', () => {
+    arranging = arranging === button.dataset.arrange ? null : button.dataset.arrange;
+    closePreset();
+    renderTiles();
+  });
+}
+for (const button of document.querySelectorAll('[data-restore]')) {
+  button.addEventListener('click', () => {
+    const kind = button.dataset.restore;
+    closePreset();
+    changePresets((all) => {
+      for (const id of Object.keys(all[kind])) if (presets.isBuiltIn(kind, id)) delete all[kind][id];
+    });
+  });
+}
+$('preset-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const props = readPreset();
+  if (!props) return;
+  const { kind, id } = draft;
+  const label = $('preset-name').value.trim();
+  closePreset();
+  await changePresets((all) => { all[kind][id || crypto.randomUUID()] = { label, props }; });
+});
+$('preset-css').addEventListener('change', () => {
+  const { errors, notes } = readPresetCss();
+  showHints('preset-hints', errors, notes);
+});
+for (const radio of document.querySelectorAll('[name="preset-mode"]')) {
+  radio.addEventListener('change', () => {
+    if (radio.value === 'css') return showPresetMode('css');
+    // The controls would silently drop lines they cannot read.
+    const { props, errors, notes } = readPresetCss();
+    showHints('preset-hints', errors, notes);
+    if (errors.length) return showPresetMode('css');
+    draft.props = props;
+    showPresetMode('controls');
+  });
+}
+// Enter takes the value over instead of saving the whole form.
+$('preset-controls').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.matches('input[type="text"]')) return;
+  e.preventDefault();
+  e.target.dispatchEvent(new Event('change'));
+});
+$('preset-cancel').addEventListener('click', closePreset);
+$('preset-delete').addEventListener('click', async () => {
+  const { kind, id } = draft;
+  const builtIn = presets.isBuiltIn(kind, id);
+  // Built-in ones can be restored, own ones are gone.
+  if (!builtIn && $('preset-delete').textContent === 'Remove') {
+    $('preset-delete').textContent = 'Really remove?';
+    return;
+  }
+  closePreset();
+  await changePresets((all) => {
+    if (builtIn) all[kind][id] = null;
+    else delete all[kind][id];
+  });
+});
+
+$('bars').addEventListener('change', () => store.saveBars($('bars').checked));
+
 $('export').addEventListener('click', () => {
-  const data = JSON.stringify({ host: place.host, mode: site.mode, edits: site.edits }, null, 2);
+  const data = JSON.stringify({ host: place.host, mode: site.mode, edits: site.edits, presets: presets.getOwn() }, null, 2);
   download(data, `dark-mode-${place.host}.json`);
 });
 $('import').addEventListener('click', () => $('import-file').click());
@@ -911,14 +1574,30 @@ $('import-file').addEventListener('change', async () => {
   $('import-file').value = '';
   if (!file) return;
   try {
-    const edits = rules.sanitizeEdits(JSON.parse(await file.text()).edits);
+    const data = JSON.parse(await file.text());
+    const edits = rules.sanitizeEdits(data.edits);
+    const added = presets.sanitize(data.presets);
+    const extra = Object.values(added).reduce((n, list) => n + Object.keys(list).length, 0);
+    if (extra) {
+      await changePresets((all) => {
+        for (const kind of Object.keys(all)) Object.assign(all[kind], added[kind]);
+      });
+    }
     await save(() => { site.edits.push(...edits); });
-    $('status').textContent = `Imported ${edits.length} edits.`;
+    $('status').textContent = `Imported ${edits.length} edits${extra ? ` and ${extra} ${extra === 1 ? 'action or style' : 'actions and styles'}` : ''}.`;
   } catch (error) {
     $('status').textContent = `Import failed: ${error.message}`;
   }
 });
 
+// Another window's sidebar may have changed them.
+browser.storage.local.onChanged.addListener(({ presets: changed, bars }) => {
+  if (bars) $('bars').checked = bars.newValue === true;
+  if (!changed) return;
+  presets.use(changed.newValue);
+  if (edit) renderTiles();
+  else renderSite();
+});
 browser.tabs.onActivated.addListener(() => loadTab());
 browser.tabs.onUpdated.addListener((id, { url, status }) => {
   if (id !== tab?.id) return;
@@ -930,6 +1609,8 @@ browser.windows.onFocusChanged.addListener(() => loadTab());
 (async () => {
   palettes = await store.getPalettes();
   paletteName = await store.getPaletteName();
+  presets.use(await store.getPresets());
+  $('bars').checked = await store.getBars();
   renderPalette();
   await loadTab(true);
 })();

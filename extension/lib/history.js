@@ -29,6 +29,13 @@
       return { children: 'Applied to children', all: 'Applied to all inside' }[after.inside] || 'Applied to the element only';
     }
     if (!before.cssOff !== !after.cssOff && before.css === after.css) return after.cssOff ? 'Custom CSS taken off' : 'Custom CSS applied';
+    const { float } = TDM;
+    if (float.kind(before) && float.kind(before) === float.kind(after)) {
+      const [was, is] = [float.geometry(before.props), float.geometry(after.props)];
+      if (was[float.RATIO] !== is[float.RATIO]) return is[float.RATIO] === 'keep' ? 'Popout keeps its aspect ratio' : 'Popout can be stretched';
+      if (['width', 'height'].some((key) => was[key] !== is[key])) return 'Popout resized';
+      if (float.SIDES.some((side) => was[side] !== is[side])) return 'Popout moved';
+    }
     const words = (e) => TDM.presets.describe({ props: e.props, css: '' }).filter((word) => !/^\+?\d+ changes?$/.test(word));
     const [old, now] = [words(before), words(after)];
     const gained = now.filter((word) => !old.includes(word));
@@ -36,6 +43,7 @@
     const lost = old.filter((word) => !now.includes(word));
     if (lost.length) return `no longer ${lost.join(', ')}`;
     const prop = [...new Set([...Object.keys(before.props), ...Object.keys(after.props)])].find((p) => before.props[p] !== after.props[p]);
+    if (prop === 'translate') return 'Moved';
     if (prop) return `${readable(prop)}: ${after.props[prop]?.replace('@', '') || 'reset'}`;
     return before.css.trim() && !after.css.trim() ? 'Custom CSS cleared' : 'Custom CSS';
   }

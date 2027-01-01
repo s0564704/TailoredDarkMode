@@ -48,12 +48,27 @@
 
   const savePaletteName = (palette) => browser.storage.local.set({ palette });
 
+  const getPresets = async () => (await browser.storage.local.get('presets')).presets;
+
+  // change gets the saved actions and styles and modifies them.
+  async function changePresets(change) {
+    const saved = await getPresets();
+    const presets = { actions: { ...saved?.actions }, styles: { ...saved?.styles } };
+    change(presets);
+    await browser.storage.local.set({ presets });
+    return presets;
+  }
+
+  // Whether the bars of popouts are always there or only while Alt is held.
+  const getBars = async () => (await browser.storage.local.get('bars')).bars === true;
+  const saveBars = (bars) => browser.storage.local.set({ bars });
+
   function locate(url) {
     const u = new URL(url);
     return { host: u.hostname || u.protocol, path: u.pathname };
   }
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    store: { getSite, saveSite, getHistory, saveHistory, getPalettes, addPalettes, removePalette, getPaletteName, savePaletteName, locate },
+    store: { getSite, saveSite, getHistory, saveHistory, getPalettes, addPalettes, removePalette, getPaletteName, savePaletteName, getPresets, changePresets, getBars, saveBars, locate },
   });
 })();

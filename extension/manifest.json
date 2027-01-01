@@ -15,14 +15,14 @@
   "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
   "content_security_policy": { "extension_pages": "script-src 'self'" },
   "background": {
-    "scripts": ["lib/palettes.js", "lib/store.js", "background.js"]
+    "scripts": ["lib/palettes.js", "lib/store.js", "lib/float.js", "background.js"]
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
       "js": [
-        "lib/palettes.js", "lib/color.js", "lib/rules.js", "lib/selector.js", "lib/wrapper.js",
-        "content/detect.js", "content/engine.js", "content/picker.js", "content/main.js"
+        "lib/palettes.js", "lib/color.js", "lib/float.js", "lib/rules.js", "lib/selector.js", "lib/wrapper.js",
+        "content/detect.js", "content/engine.js", "content/picker.js", "content/floats.js", "content/main.js"
       ],
       "css": ["content/frame.css"],
       "run_at": "document_start",
@@ -43,7 +43,7 @@
       "description": "Dim pictures and videos on this site"
     },
     "pick": {
-      "suggested_key": { "default": "Alt+Shift+P" },
+      "suggested_key": { "default": "Alt+Q" },
       "description": "Pick an element"
     }
   }

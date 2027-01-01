@@ -73,7 +73,7 @@
   }
 
   function elementAt(x, y) {
-    let el = document.elementFromPoint(x, y);
+    let el = document.elementsFromPoint(x, y).find((found) => found.localName !== 'tdm-overlay') || null;
     while (el?.openOrClosedShadowRoot) {
       const inner = el.openOrClosedShadowRoot.elementFromPoint(x, y);
       if (!inner || inner === el) break;
@@ -151,11 +151,16 @@
     return after > before;
   }
 
+  function place(el) {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return { left, top, width, height, view: { width: document.documentElement.clientWidth, height: innerHeight } };
+  }
+  const measureSelected = () => (lastPicked?.isConnected ? place(lastPicked) : null);
+
   function describe(el) {
     const style = getComputedStyle(el);
-    const { width, height } = el.getBoundingClientRect();
     return {
-      box: { width, height, canFillHeight: canFillHeight(el) },
+      box: { ...place(el), canFillHeight: canFillHeight(el) },
       tag: el.localName,
       single: selector.single(el),
       similar: selector.similar(el),
@@ -371,5 +376,5 @@
     }
   }
 
-  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, frameSelected, outlineTarget, outlineFrame, reopen };
+  TDM.picker = { start, stop, key, count, pickParent, pickFrame, pickHint, pickBack, frameSelected, outlineTarget, outlineFrame, reopen, measureSelected };
 })();

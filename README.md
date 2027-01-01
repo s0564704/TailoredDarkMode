@@ -39,18 +39,23 @@ Turn off other dark mode extensions and userscripts on the same pages.
 
 - **Auto / Force / Off** is stored per site. Auto darkens bright pages. On a page that is already dark it only steps in for large bright parts. Force puts your palette on
   everything, also on pages that are already dark; strong colors such as colored buttons stay. Off changes nothing but your own edits.
-- **Pick element** (Alt+Shift+P): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
+- **Pick element** (Alt+Q): click an element. ↑ ↓ moves to parent or child, Enter selects, Esc cancels.
 - **Only this / All similar** decides how far the edit reaches. The selector can also be typed.
 - **Parent** selects the element around the picked one, **Back** returns. Hovering either one outlines the element it leads to in blue. The selected element keeps an orange frame until you click **Accept element** or close the editor; hovering **Pick element** shows it again. Use it when something is hidden but its box stays, for example around embedded frames.
 - **Hint**: when the element around the picked one is probably the one you want, a line below says why and selects it in one click.
-- **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, To front, Full width, Full height, No backdrop, Invert. Click again to undo one.
+- **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, Pop out, To front, To back, Full width, Full height, No backdrop, Invert. Click again to undo one.
+- **Stick to top** holds an element at the top as soon as you scroll past it, also where plain CSS cannot, for example a picture inside its own paragraph. Several stuck elements line up below each other. Once held, it has the same bar and corner as a popout, so it can be moved and resized; back at its old place it is part of the page again.
+- **Hold Ctrl** on the page to see the bar and the corner of popouts and held elements. **Pin** on the bar, or **Always show popout bars** in the sidebar, keeps them visible.
+- **Pop out** lifts a video or anything else out of the page into a small window that stays while you scroll. Drag its bar to move it and the blue corner to resize it, × puts it back. **Ratio** on the bar decides whether it keeps its aspect ratio while resizing; that is on for videos and pictures and off for anything else. Place and size are remembered for the site. A video inside an embedded frame pops out with its frame.
+- **Position and size**: the small window stands for the element. Drag it to move the element and its blue corner to resize it, or use the arrows around it (10 px, with Shift 1 px, hold to go on). Below you type width and height, pick an aspect ratio, and lock it so both change together. **×** resets one of them, **Reset** the place and size. It only looks moved, everything around it stays where it is. Moved or sized beyond the box around it, it is shown above the page, so nothing cuts it off.
 - **Minimum size**: type a width or height (`600`, `50%`, `20rem`) to make something bigger. It never shrinks anything; an empty field restores the original.
 - **Changes apply to**: the element, also its children, or everything inside. Edits made on a child itself always win.
 - **Move changes to parent** takes the changes off the element and puts them on the one around it.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
+- **Your own actions and styles**: **New** makes one from the changes of the current element. **Edit** next to the heading lets you click one to rename, change or remove it, built-in ones too. Change the values with the same controls as for an element, or switch to **CSS** and type them; **Restore defaults** brings those back. They work on all sites. Elements that already use one keep their values.
 - **Border**: the buttons under the border color put a 1px line on all sides or on single ones. A color alone also draws a border if there is none.
 - **Corners**: type a radius (`8`, `50%`) or pick square, slightly rounded, rounded or pill.
-- **Size and position**, **Custom CSS** and **Selector and path** are folded away below.
+- **Corners**, **More size and position**, **Custom CSS** and **Selector and path** are folded away below.
 - **Custom CSS** takes any declarations and shows them on the page while you type. **Remove** takes them off the page but keeps the text, **Apply** puts them back, **Clear** empties the field. Notes below the field point out mistakes and values that are overwritten. `@text`, `@surface` etc. are palette slots. Dark logo image: use Invert.
 - **Dim pictures and videos** (Alt+Shift+D) darkens all pictures, videos and canvases of a site, also in embedded frames.
   The key works without the sidebar. It can be changed in Firefox under Add-ons → ⚙ → Manage Extension Shortcuts.
@@ -58,7 +63,7 @@ Turn off other dark mode extensions and userscripts on the same pages.
   The list stays until Firefox closes. Switching the palette is not part of it.
 - **Cancel** closes the editor and discards everything changed since the element was picked or opened. Undo brings it back.
 - **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
-- **Export / Import** saves the edits of a site as JSON.
+- **Export / Import** saves the edits of a site as JSON, together with your own, changed and removed actions and styles.
 
 ## Colors
 

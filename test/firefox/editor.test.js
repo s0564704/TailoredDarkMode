@@ -51,6 +51,19 @@ before(async () => {
         <div class="box row"><textarea id="flexed" cols="10" rows="2" style="flex:none"></textarea><div id="neighbour">next</div></div>
         <div class="shrink"><textarea id="shrunk" cols="10" rows="2"></textarea></div>`,
       '/family': `<style>div,span{display:block;padding:6px}</style><div class="outer"><div class="inner"><span class="leaf">leaf <b class="deep">deep</b></span><span class="own">own</span></div></div>`,
+      '/floats': `<!doctype html><style>body{margin:0;background:#fff}p{margin:0;padding:20px}.wrap{transform:translateX(0);overflow:hidden;padding:20px}.long{height:2500px}
+          #gif{display:inline-block;width:300px;height:120px;background:#fa0;vertical-align:top}#moved{width:300px;height:60px;background:#0af}
+          #video{width:360px;height:180px;background:#a0f}</style>
+        <p><a><span id="gif">gif</span></a></p><div class="wrap"><div id="moved">moved</div></div>
+        <div class="wrap"><div id="video">video</div></div><div id="stubborn" style="width:800px;height:450px;position:relative"><video style="position:absolute;width:640px;height:360px;pointer-events:none"></video></div><iframe id="embed" src="/inner" width="300" height="80" style="display:block;border:0"></iframe><div class="long">text</div>`,
+      '/clipped': `<!doctype html><style>body{margin:0;background:#fff;height:2500px}.view{overflow:auto;width:400px;background:#eee}#picture{display:inline-block;width:300px;height:100px;background:#fa0}</style>
+        <div class="view"><p style="margin:20px"><a><span id="picture">picture</span></a></p></div>`,
+      '/layers': `<!doctype html><style>body{margin:0;background:#fff;height:2500px;position:relative}.a,.b{position:absolute;width:160px;height:80px;left:20px;background:#fa0}.b{left:100px;background:#0af}</style>
+        <div id="plain" style="margin:20px;width:160px;height:80px;background:#fa0">plain</div><div class="b" id="plaincover" style="top:60px">x</div>
+        <div style="position:relative;z-index:1"><div class="a" id="low" style="top:120px">low</div></div><div class="b" id="cover" style="top:260px;z-index:5">x</div>
+        <section style="opacity:.9"><div class="a" id="faded" style="top:420px">faded</div></section><div class="b" id="fadedcover" style="top:460px;z-index:2">x</div>
+        <main><div><div class="a" id="over" style="top:600px;z-index:9">over</div></div></main><p class="b" id="under" style="position:static;margin:560px 0 0 100px">x</p>
+        <div><div style="position:relative;z-index:3"><div class="a" id="nested" style="top:80px">nested</div></div></div><p class="b" id="below" style="top:860px;margin:0">x</p>`,
       '/other': '<div class="css-1x2y3z-DivCard">other</div>',
     },
   });
@@ -122,7 +135,7 @@ test('a picked color applies to all similar elements and beats inline !important
 test('layout values, roles and free CSS apply', async () => {
   await b.editor();
   await run("document.querySelector('#roles [data-preset=Card]').click()");
-  await setSelect('position', 'sticky');
+  await run("const s = document.querySelector('#layout [data-prop=position] select'); s.value = 'sticky'; s.dispatchEvent(new Event('change'))");
   await run(`for (const [p, v] of [['top', '5'], ['z-index', '7']]) {
     const i = document.querySelector('[data-prop="' + p + '"] input'); i.value = v; i.dispatchEvent(new Event('change')); }
     const c = document.getElementById('css'); c.value = 'letter-spacing: 3px; color: @danger'; c.dispatchEvent(new Event('change'))`);
@@ -473,6 +486,161 @@ test('hovering parent and back outlines where they lead, also right after a clic
   await b.until(outlined, '');
 });
 
+test('actions and styles can be added, changed, removed, exported and imported', async () => {
+  await b.open('/form');
+  await pick(...await center('textarea'));
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const fill = (id, text) => run('document.getElementById(arguments[0]).value = arguments[1]', id, text);
+  const labels = (box) => run('return [...document.querySelectorAll(`#${arguments[0]} button`)].map((e) => e.lastChild.textContent).join()', box);
+  const hints = () => run("return document.getElementById('preset-hints').textContent");
+  const css = (name) => inPage((prop) => getComputedStyle(document.querySelector('textarea')).getPropertyValue(prop), name).then(([one]) => one);
+  const builtIn = await labels('actions');
+  await run("return browser.storage.local.get('site:localhost').then((saved) => { window.savedSite = saved; })");
+
+  await click('[data-preset=dim]');
+  await click('#actions .add');
+  assert.equal(await value('preset-css'), 'opacity: 0.5;');
+  await click('#preset-save');
+  assert.match(await hints(), /Give it a name/);
+  await fill('preset-name', 'Ghost');
+  await click('[name=preset-mode][value=css]');
+  await fill('preset-css', 'opacity: 0.3; letter-spacing: 2');
+  await click('#preset-save');
+  assert.match(await hints(), /needs a unit/);
+  await run("document.documentElement.style.width = '330px'; document.getElementById('preset-form').scrollIntoView({ block: 'center' })");
+  await shot('preset-form');
+  await fill('preset-css', 'opacity: 0.3; letter-spacing: 2px');
+  await click('#preset-save');
+  await b.until(() => labels('actions'), builtIn.replace(/New$/, 'Ghost,New'));
+  await run("document.getElementById('actions').scrollIntoView({ block: 'center' })");
+  await shot('preset-tiles');
+  await run("[...document.querySelectorAll('#actions button')].find((e) => e.textContent === 'Ghost').click()");
+  await b.until(() => css('opacity'), '0.3');
+  await b.until(() => css('letter-spacing'), '2px');
+  const ghost = () => run("return [...document.querySelectorAll('#actions button')].find((e) => e.textContent === 'Ghost').ariaPressed");
+  await b.until(ghost, 'true');
+
+  await click('[data-arrange=styles]');
+  await click('#roles [data-preset=Card]');
+  assert.match(await value('preset-css'), /^background-color: @surface;/);
+  await fill('preset-name', 'Box');
+  await fill('preset-css', 'background-color: @danger');
+  await click('#preset-save');
+  await b.until(() => labels('roles'), /^Page,Box,Input/);
+  await click('#roles [data-preset=Input]');
+  await click('#preset-delete');
+  await b.until(() => labels('roles'), /^Page,Box,Button/);
+  await shot('preset-arrange');
+  await click('[data-arrange=actions]');
+  await click('#actions [data-preset=wide]');
+  assert.equal(await run("return document.getElementById('preset-save').checkVisibility()"), false);
+  await click('#preset-delete');
+  await b.until(() => labels('actions'), /To back,Full height/);
+  await click('[data-arrange=actions]');
+  await click('#roles [data-preset=Card]');
+  await b.until(() => css('background-color'), 'rgb(246, 88, 102)');
+  await run("document.documentElement.style.width = ''");
+  await click('#done');
+
+  const text = await run(`let blob; const real = URL.createObjectURL; URL.createObjectURL = (x) => { blob = x; return real(x); };
+    HTMLAnchorElement.prototype.click = () => {}; document.getElementById('export').click(); URL.createObjectURL = real; delete HTMLAnchorElement.prototype.click; return blob.text()`);
+  const data = JSON.parse(text);
+  assert.deepEqual(Object.values(data.presets.actions), [{ label: 'Ghost', props: { opacity: '0.3', 'letter-spacing': '2px' } }, null]);
+  assert.deepEqual(data.presets.styles, { Card: { label: 'Box', props: { 'background-color': '@danger' } }, Input: null });
+
+  await run("document.querySelector('#edits .open').click()");
+  await b.until(() => run("return document.getElementById('editor').hidden"), false);
+  await click('[data-arrange=styles]');
+  await click('[data-restore=styles]');
+  await b.until(() => labels('roles'), /^Page,Card,Input/);
+  await click('[data-arrange=actions]');
+  await click('[data-restore=actions]');
+  await b.until(() => labels('actions'), builtIn.replace(/New$/, 'Ghost,New'));
+  await run("[...document.querySelectorAll('#actions button')].find((e) => e.textContent === 'Ghost').click()");
+  await click('#preset-delete');
+  assert.match(await labels('actions'), /Ghost/);
+  await click('#preset-delete');
+  await b.until(() => labels('actions'), builtIn);
+  await click('#done');
+
+  await run(`const list = new DataTransfer(); list.items.add(new File([arguments[0]], 'x.json')); const input = document.getElementById('import-file');
+    input.files = list.files; input.dispatchEvent(new Event('change'))`, text);
+  await b.until(() => run("return document.getElementById('status').textContent"), /Imported \d+ edits and 4 actions and styles/);
+  await run("document.querySelector('#edits .open').click()");
+  await b.until(() => labels('roles'), /^Page,Box,Button/);
+  await b.until(() => labels('actions'), /Ghost/);
+  await click('#done');
+  await run(`return browser.storage.local.remove(['presets', 'site:localhost']).then(() => browser.storage.local.set(window.savedSite)).then(() => adoptChange())`);
+  await b.until(() => run("return Object.keys(TDM.presets.getOwn().actions).length"), 0);
+});
+
+test('an action or style can be edited with controls and as CSS, both showing the same', async () => {
+  await b.open('/form');
+  await pick(...await center('textarea'));
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const text = (id) => run('return document.getElementById(arguments[0]).textContent', id);
+  const row = (prop) => `#preset-controls [data-prop="${prop}"]`;
+  const shown = (selector) => run('return document.querySelector(arguments[0]).checkVisibility()', selector);
+  const type = (prop, text) => run(`const input = document.querySelector(arguments[0]); input.value = arguments[1];
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`, `${row(prop)} :is(input, select)`, text);
+  const choose = async (prop, choice) => {
+    await click(`${row(prop)} .choice`);
+    await click(`#choices [data-value="${choice}"]`);
+  };
+  const edits = () => run("return browser.storage.local.get('site:localhost').then((all) => JSON.stringify(all))");
+  const before = await edits();
+
+  await click('[data-arrange=styles]');
+  await click('#roles [data-preset=Card]');
+  assert.equal(await shown('#preset-css'), false);
+  assert.equal(await run('return document.querySelector(arguments[0]).dataset.value', `${row('background-color')} .choice`), '@surface');
+  await choose('background-color', '@danger');
+  await click('#preset-controls [data-corner=round]');
+  await click('#preset-controls [data-side=left]');
+  await type('padding', '8');
+  await type('width', 'nonsense');
+  await click('#preset-save');
+  assert.match(await text('preset-hints'), /marked in red/);
+  await type('width', '');
+  await run("document.documentElement.style.width = '330px'; document.getElementById('preset-form').scrollIntoView()");
+  await shot('preset-controls');
+  await choose('color', 'custom');
+  await run("document.documentElement.style.width = '230px'");
+  assert.equal(await run("const form = document.getElementById('preset-form'); const edge = form.getBoundingClientRect().right; return [...form.querySelectorAll('*')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > edge).map((e) => e.className || e.localName).join()"), '');
+  await shot('preset-narrow');
+  assert.deepEqual(await run("const root = document.documentElement; const form = document.getElementById('preset-form'); return [root.scrollWidth - root.clientWidth, form.scrollWidth - form.clientWidth]"), [0, 0]);
+  await run("document.documentElement.style.width = ''");
+  await choose('color', '@text');
+  const css = await value('preset-css');
+  for (const line of ['background-color: @danger;', 'border-radius: 12px;', 'border-left-style: solid;', 'padding: 8px;', 'color: @text;']) assert.ok(css.includes(line), `${line} in ${css}`);
+
+  await click('[name=preset-mode][value=css]');
+  assert.equal(await shown('#preset-controls'), false);
+  await run("document.getElementById('preset-css').value += '\\nletter-spacing: 2'");
+  await click('[name=preset-mode][value=controls]');
+  assert.equal(await shown('#preset-css'), true);
+  assert.match(await text('preset-hints'), /needs a unit/);
+  await run("document.getElementById('preset-css').value += 'px;\\nfilter: sepia(1);'");
+  await click('[name=preset-mode][value=controls]');
+  assert.equal(await shown('#preset-controls'), true);
+  assert.equal(await text('preset-rest'), 'Only in CSS: letter-spacing');
+  assert.equal(await run('return document.querySelector(arguments[0]).value', `${row('filter')} select`), 'sepia(1)');
+  await click(`${row('padding')} .reset`);
+  assert.equal(await edits(), before);
+  await click('#preset-save');
+
+  const saved = await b.until(() => run("return browser.storage.local.get('presets').then(({ presets }) => presets ? 'yes' : 'no')"), 'yes')
+    .then(() => run("return browser.storage.local.get('presets').then(({ presets }) => presets.styles.Card.props)"));
+  assert.equal(saved['background-color'], '@danger');
+  assert.equal(saved['letter-spacing'], '2px');
+  assert.equal(saved.filter, 'sepia(1)');
+  assert.ok(!('padding' in saved) && !('width' in saved));
+  assert.equal(await run("return document.querySelectorAll('#preset-controls .prop').length"), 0);
+  await run("return browser.storage.local.remove('presets')");
+  await b.until(() => run("return Object.keys(TDM.presets.getOwn().styles).length"), 0);
+  await click('#done');
+});
+
 test('the selected element keeps a frame until the editor closes', async () => {
   await b.open('/wrappers');
   const frames = () => inPage(() => [...document.querySelectorAll('html > tdm-overlay')].map((el) => el.openOrClosedShadowRoot.firstElementChild)
@@ -696,7 +864,8 @@ test('the selected element is found again after a reload', async () => {
 test('corners take a shape or a typed radius and go back to the original', async () => {
   await b.open('/form');
   await pick(...await center('textarea'));
-  const input = '.prop[data-prop=border-radius] input';
+  const input = '#corners [data-prop=border-radius] input';
+  await run("document.getElementById('corners-box').open = true");
   const corner = (id) => run('document.querySelector(`[data-corner=${arguments[0]}]`).click()', id);
   const pressed = () => run("return [...document.querySelectorAll('[data-corner][aria-pressed=true]')].map((e) => e.dataset.corner).join()");
   const sees = async (radius) => {
@@ -716,13 +885,393 @@ test('corners take a shape or a typed radius and go back to the original', async
   await type('9');
   await sees('9px');
   assert.equal(await pressed(), '');
-  await run("document.documentElement.style.width = '330px'; document.getElementById('colors').scrollIntoView({ block: 'center' })");
+  await run("document.documentElement.style.width = '330px'; document.getElementById('corners').scrollIntoView({ block: 'center' })");
   await shot('corners');
   await run("document.documentElement.style.width = ''");
   await run("document.getElementById('done').click()");
   assert.match(await run("return document.getElementById('edits').textContent"), /rounded corners/);
   await run("document.getElementById('undo').click()");
   await sees('6px');
+});
+
+test('the small window moves and sizes an element, keeps its ratio and resets it', async () => {
+  await b.open('/floats');
+  await b.editor();
+  const box = (id) => inPage((name) => { const r = document.getElementById(name)?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height].map(Math.round); }, id).then(([one]) => one);
+  const size = async () => (await box('moved'))?.slice(2).join();
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const type = (axis, text) => run("const e = document.querySelector(`#place [data-prop=${arguments[0]}] input`); e.value = arguments[1]; e.dispatchEvent(new Event('change'))", axis, text);
+  const choose = (name) => run("const s = document.querySelector('#place .ratio select'); s.value = arguments[0]; s.dispatchEvent(new Event('change'))", name);
+  const shape = () => run("return document.querySelector('#place .ratio option').textContent");
+  const drag = async (selector, dx, dy) => {
+    await run("document.getElementById('place').scrollIntoView({ block: 'center' })");
+    const origin = await b.driver.findElement({ css: selector });
+    await b.driver.actions().move({ origin }).press().move({ origin: Origin.POINTER, x: dx / 2, y: dy / 2 }).move({ origin: Origin.POINTER, x: dx / 2, y: dy / 2 }).release().perform();
+    await new Promise((r) => setTimeout(r, 400));
+  };
+  const start = await box('moved');
+  await pick(...await center('#moved'));
+  await run("document.getElementById('use-single').click()");
+  await b.until(shape, '5:1');
+  assert.equal(await run("return document.getElementById('reset-place').disabled"), true);
+
+  await drag('#place .mini', 30, 20);
+  const moved = await box('moved');
+  assert.ok(moved[0] > start[0] + 20 && moved[1] > start[1] + 10, `moved to ${moved}`);
+  assert.equal(await size(), '300,60');
+  await run("document.documentElement.style.width = '330px'; document.getElementById('place').scrollIntoView({ block: 'center' })");
+  await shot('place');
+  await run("document.documentElement.style.width = ''");
+  await drag('#place .corner', 20, 20);
+  const sized = await box('moved');
+  assert.ok(sized[2] > 320 && sized[3] > 70, `sized to ${sized}`);
+  await run("document.getElementById('undo').click()");
+  await b.until(size, '300,60');
+  await run("document.getElementById('undo').click()");
+  await b.until(async () => (await box('moved')).join(), start.join());
+
+  await choose('3:2');
+  await b.until(size, '300,200');
+  await b.until(shape, '3:2');
+  await type('width', '240');
+  await b.until(size, '240,160');
+  await type('height', '100');
+  await b.until(size, '150,100');
+  await type('width', '50%');
+  await b.until(async () => { const [w, h] = (await box('moved')).slice(2); return w > 200 && Math.abs(w / h - 1.5) < 0.02; }, true);
+  await click('#place .lock');
+  await type('height', '90');
+  await type('width', '200');
+  await b.until(size, '200,90');
+  await click('#place [data-prop=height] .reset');
+  await b.until(size, '200,60');
+  await click('#place [data-prop=width] .reset');
+  await b.until(size, '300,60');
+  await type('width', '200');
+  await click('#place [data-step=right]');
+  await b.until(async () => (await box('moved')).join(), [start[0] + 10, start[1], 200, 60].join());
+  await click('#reset-place');
+  await b.until(async () => (await box('moved')).join(), start.join());
+
+  await click('#actions [data-preset=popout]');
+  const view = (await inPage(() => [document.documentElement.clientWidth, document.documentElement.clientHeight]))[0];
+  await b.until(async () => { const [l, , w] = await box('moved'); return Math.abs(l + w + 16 - view[0]) < 2; }, true);
+  await new Promise((r) => setTimeout(r, 900));
+  const corner = await box('moved');
+  await drag('#place .mini', -60, 0);
+  assert.ok((await box('moved'))[0] < corner[0] - 100, `popout moved to ${await box('moved')}`);
+  await run("document.documentElement.style.width = '330px'; document.getElementById('place').scrollIntoView({ block: 'center' })");
+  await shot('place-popout');
+  await run("document.documentElement.style.width = ''");
+  await click('#reset-place');
+  await b.until(async () => { const [l, , w] = await box('moved'); return Math.abs(l + w + 16 - view[0]) < 2; }, true);
+  await click('#actions [data-preset=popout]');
+  await run("document.getElementById('cancel').click(); scrollTo(0, 0)");
+  await b.until(async () => (await box('moved'))?.join(), start.join());
+});
+
+test('arrows move an element, plus and minus size it, a series is one step back', async () => {
+  await b.open('/floats');
+  await b.editor();
+  const box = (id) => inPage((name) => { const r = document.getElementById(name)?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height].map(Math.round).join(); }, id).then(([one]) => one);
+  const click = (selector, shift = false) => run('document.querySelector(arguments[0]).dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: arguments[1] }))', selector, shift);
+  const [left, top, width, height] = (await box('moved')).split(',').map(Number);
+  await pick(...await center('#moved'));
+  await click('#place [data-step=right]');
+  await b.until(() => box('moved'), [left + 10, top, width, height].join());
+  await click('#place [data-step=right]');
+  await b.until(() => box('moved'), [left + 20, top, width, height].join());
+  await click('#place [data-step=up]', true);
+  await b.until(() => box('moved'), [left + 20, top - 1, width, height].join());
+  await run("document.getElementById('undo').click()");
+  await b.until(() => box('moved'), [left, top, width, height].join());
+  await run("document.getElementById('redo').click()");
+  await b.until(() => box('moved'), [left + 20, top - 1, width, height].join());
+  await new Promise((r) => setTimeout(r, 1100));
+  await click('#place [data-prop=width] [data-step=more]');
+  await b.until(() => box('moved'), [left + 20, top - 1, width + 10, height].join());
+  await click('#place [data-prop=height] [data-step=less]', true);
+  await b.until(() => box('moved'), [left + 20, top - 1, width + 10, height - 1].join());
+  await run("document.documentElement.style.width = '330px'; document.getElementById('place').scrollIntoView({ block: 'center' })");
+  await shot('place');
+  await run("document.documentElement.style.width = ''; document.getElementById('place').scrollIntoView({ block: 'center' })");
+
+  const more = await b.driver.findElement({ css: '#place [data-step=down]' });
+  await b.driver.actions().move({ origin: more }).press().pause(900).release().perform();
+  const moved = Number((await box('moved')).split(',')[1]);
+  assert.ok(moved > top + 20, `held down: ${moved}`);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(Number((await box('moved')).split(',')[1]), moved);
+  await run("document.getElementById('undo').click()");
+  await b.until(() => box('moved'), [left + 20, top - 1, width + 10, height - 1].join());
+
+  await click('#place [data-prop=translate] .reset');
+  await b.until(() => box('moved'), [left, top, width + 10, height - 1].join());
+  await click('#actions [data-preset=behind]');
+  await b.until(() => inPage(() => { const e = document.getElementById('moved'); return e && `${getComputedStyle(e).zIndex} ${getComputedStyle(e.parentElement).isolation}`; }).then(([one]) => one), '-1 isolate');
+  await run("document.getElementById('cancel').click(); scrollTo(0, 0)");
+  await b.until(() => box('moved'), [left, top, width, height].join());
+});
+
+test('an element moved out of its box stays visible, scrolls along and can still be sized', async () => {
+  await b.open('/floats');
+  const box = () => inPage(() => { const r = document.getElementById('moved')?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height].map(Math.round).join(); }).then(([one]) => one);
+  const shows = (x, y) => () => inPage((px, py) => document.elementsFromPoint(px, py).find((e) => e.localName !== 'tdm-overlay')?.id || 'none', x, y).then(([one]) => one);
+  const type = (prop, i, text) => run("const e = document.querySelectorAll(`#place [data-prop=${arguments[0]}] input`)[arguments[1]]; e.value = arguments[2]; e.dispatchEvent(new Event('change'))", prop, i, text);
+  await pick(...await center('#moved'));
+  await run("document.getElementById('use-single').click()");
+  await type('translate', 0, '400');
+  await type('translate', 1, '150');
+  await b.until(box, '420,330,300,60');
+  await b.until(shows(700, 380), 'moved');
+  await inPage(() => scrollTo(0, 100));
+  await b.until(box, '420,230,300,60');
+  await b.until(shows(700, 280), 'moved');
+  await type('width', 0, '350');
+  await b.until(box, '420,230,350,60');
+  await run("document.querySelector('#place [data-step=left]').click()");
+  await b.until(box, '410,230,350,60');
+  await inPage(() => scrollTo(0, 0));
+  await b.page();
+  await shot('moved-out');
+  await b.editor();
+  await run("document.querySelector('#actions [data-preset=front]').click()");
+  await b.until(box, '410,330,350,60');
+  await b.until(shows(700, 380), 'moved');
+  await run("document.querySelector('#actions [data-preset=front]').click()");
+  await type('translate', 1, '0');
+  await type('translate', 0, '5');
+  await b.until(box, '25,180,350,60');
+  await b.until(() => inPage(() => `${document.querySelectorAll('[data-tdm-float]').length}`).then(([one]) => one), '0');
+  await run("document.getElementById('cancel').click(); scrollTo(0, 0)");
+  await b.until(box, '20,180,300,60');
+});
+
+test('a picture made wider than its box is not cut off, also when it sticks', async () => {
+  await b.open('/clipped');
+  const shows = () => inPage(() => document.elementsFromPoint(600, 60).find((e) => e.localName !== 'tdm-overlay')?.id || 'none').then(([one]) => one);
+  const action = (id) => run('document.querySelector(`#actions [data-preset=${arguments[0]}]`).click()', id);
+  const width = (text) => run("const e = document.querySelector('#place [data-prop=width] input'); e.value = arguments[0]; e.dispatchEvent(new Event('change'))", text);
+  await pick(...await center('#picture'));
+  await run("document.getElementById('use-single').click()");
+  await width('700');
+  await b.until(shows, 'picture');
+  await action('stick');
+  await b.until(shows, 'picture');
+  await action('front');
+  await b.until(shows, 'picture');
+  await inPage(() => scrollTo(0, 1000));
+  await b.until(shows, 'picture');
+  await inPage(() => scrollTo(0, 0));
+  await width('200');
+  await action('front');
+  await b.until(shows, 'none');
+  await run("document.getElementById('cancel').click(); scrollTo(0, 0)");
+});
+
+test('to front and to back decide what is really on top, also across layers of the page', async () => {
+  await b.open('/layers');
+  const click = (id) => run('document.querySelector(`#actions [data-preset=${arguments[0]}]`).click()', id);
+  const top = (x, y) => () => inPage((px, py) => document.elementsFromPoint(px, py).find((e) => e.localName !== 'tdm-overlay').id || 'none', x, y).then(([one]) => one);
+  const select = async (id) => {
+    await pick(...await center(`#${id}`));
+    await run("document.getElementById('use-single').click()");
+  };
+  for (const [id, x, y, other] of [['plain', 150, 90, 'plaincover'], ['low', 150, 290, 'cover'], ['faded', 150, 490, 'fadedcover']]) {
+    await select(id);
+    await b.until(top(x, y), other);
+    await click('front');
+    await b.until(top(x, y), id);
+    await inPage(() => scrollTo(0, 60));
+    await b.until(top(x, y - 60), id);
+    await inPage(() => scrollTo(0, 0));
+    await click('front');
+    await b.until(top(x, y), other);
+  }
+  await inPage(() => scrollTo(0, 300));
+  for (const [id, x, y, other] of [['over', 150, 390, 'under'], ['nested', 150, 590, 'below']]) {
+    await select(id);
+    await b.until(top(x, y), id);
+    await click('behind');
+    await b.until(top(x, y), other);
+    await b.until(top(30, y - 60), id);
+    await click('behind');
+    await b.until(top(x, y), id);
+  }
+  await run("document.getElementById('done').click(); scrollTo(0, 0)");
+});
+
+test('bars show up while Ctrl is held, or always', async () => {
+  await b.open('/floats');
+  await b.editor();
+  const bars = () => run("return [...document.querySelectorAll('html > tdm-overlay')].filter((e) => e.style.display === 'flex').length");
+  await pick(...await center('#video'));
+  await run("document.querySelector('#actions [data-preset=popout]').click()");
+  await b.until(() => run("return document.getElementById('status').textContent"), /Hold Ctrl/);
+  await b.page();
+  await b.until(() => run("return document.querySelectorAll('[data-tdm-float]').length"), 1);
+  assert.equal(await bars(), 0);
+  await b.driver.actions().keyDown(Key.CONTROL).sendKeys('x').pause(500).keyUp(Key.CONTROL).perform(); // a shortcut
+  assert.equal(await bars(), 0);
+  await b.driver.actions().keyDown(Key.CONTROL).perform();
+  await b.until(bars, 1);
+  await shot('ctrl-bar');
+  await b.driver.actions().keyUp(Key.CONTROL).perform();
+  assert.equal(await bars(), 1);
+  await b.until(bars, 0);
+
+  await b.driver.actions().keyDown(Key.CONTROL).perform();
+  await b.until(bars, 1);
+  const [x, y] = await run("const r = [...document.querySelectorAll('html > tdm-overlay')].find((e) => e.style.display === 'flex').getBoundingClientRect(); return [Math.round(r.right - 42), Math.round(r.top + 10)]");
+  await b.driver.actions().keyUp(Key.CONTROL).move({ x, y, origin: Origin.VIEWPORT }).click().move({ x: 10, y: 10, origin: Origin.VIEWPORT }).perform();
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.equal(await bars(), 1);
+  await b.editor();
+  await b.until(() => run("return document.getElementById('bars').checked"), true);
+  await run("document.getElementById('bars').click()");
+  await b.page();
+  await b.until(bars, 0);
+  await b.editor();
+  await run("document.getElementById('bars').click(); document.querySelector('#actions [data-preset=popout]').click(); document.getElementById('done').click()"); // The tests below use the bars.
+});
+
+test('stick to top also holds elements that have no room to stick', async () => {
+  await b.open('/floats');
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const box = (id) => inPage((name) => { const r = document.getElementById(name)?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height].map(Math.round).join(); }, id).then(([one]) => one);
+  const scroll = async (y) => { await inPage((to) => { if (window === top) scrollTo(0, to); }, y); };
+  const height = () => inPage(() => window === top && document.documentElement.scrollHeight).then(([one]) => one);
+  const stick = async (id) => {
+    await pick(...await center(`#${id}`));
+    await run("document.getElementById('use-single').click()");
+    await click('#actions [data-preset=stick]');
+  };
+  await b.editor();
+  const total = await height();
+  const before = await box('gif');
+  await stick('gif');
+  await scroll(1500);
+  await b.until(() => box('gif'), '20,0,300,120');
+  await scroll(1900);
+  await b.until(() => box('gif'), '20,0,300,120');
+  assert.equal(await height(), total);
+  await scroll(0);
+  await b.until(() => box('gif'), before);
+
+  await stick('moved');
+  await scroll(1500);
+  await b.until(() => box('moved'), '20,120,300,60');
+  assert.equal(await box('gif'), '20,0,300,120');
+  await b.page();
+  const at = (cursor) => run("const r = [...document.querySelectorAll('html > tdm-overlay')].filter((e) => arguments[0] ? e.style.cursor.includes(arguments[0]) : e.style.display === 'flex').at(-1).getBoundingClientRect(); return [Math.round(r.left + 9), Math.round(r.top + 9)]", cursor);
+  const drag = async ([x, y], dx, dy) => {
+    await b.driver.actions().move({ x, y, origin: Origin.VIEWPORT }).press().move({ x: x + 20, y: y + 20, origin: Origin.VIEWPORT }).move({ x: x + dx, y: y + dy, origin: Origin.VIEWPORT }).release().perform();
+  };
+  await shot('stuck');
+  await drag(await at(''), 100, 200);
+  await b.editor();
+  await b.until(() => box('moved'), '120,320,300,60');
+  assert.match(await run("return document.querySelector('#history li').textContent"), /Popout moved/);
+  await b.page();
+  await drag(await at('resize'), 80, 40);
+  await b.editor();
+  await b.until(() => box('moved'), '120,320,380,100');
+  assert.match(await run("return document.querySelector('#history li').textContent"), /Popout resized/);
+  assert.equal(await run("return document.querySelector('#actions [data-preset=stick]').ariaPressed"), 'true');
+  await scroll(0);
+  await b.until(() => box('moved'), '20,180,300,60');
+  await scroll(1500);
+  await b.until(() => box('moved'), '120,320,380,100');
+  await click('#actions [data-preset=stick]');
+  await b.until(async () => (await box('moved')).split(',')[1] < 0, true);
+  await scroll(0);
+  await click('#done');
+});
+
+test('a popout stays while scrolling, can be dragged, and is put back', async () => {
+  const click = (selector) => run('document.querySelector(arguments[0]).click()', selector);
+  const box = (id) => inPage((name) => { const e = document.getElementById(name); const r = e?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height].map(Math.round).join(); }, id).then(([one]) => one);
+  const scroll = async (y) => { await inPage((to) => { if (window === top) scrollTo(0, to); }, y); };
+  await b.open('/floats');
+  await b.editor();
+  const view = (await inPage(() => window === top && [document.documentElement.clientWidth, document.documentElement.clientHeight]))[0];
+  const home = await box('video');
+  await pick(...await center('#video'));
+  await click('#actions [data-preset=popout]');
+  const corner = [view[0] - 376, view[1] - 196, 360, 180].join();
+  await b.until(() => box('video'), corner);
+  assert.equal(await run("return document.querySelector('#actions [data-preset=popout]').ariaPressed"), 'true');
+  await scroll(1500);
+  await b.until(() => box('video'), corner);
+
+  await b.page();
+  const [x, y] = corner.split(',').map(Number);
+  const at = (dx, dy) => ({ x: x + 20 + dx, y: y - 14 + dy, origin: Origin.VIEWPORT });
+  await b.driver.actions().move(at(0, 0)).press().move(at(-100, -100)).move({ x: 2, y: 46, origin: Origin.VIEWPORT }).release().perform();
+  await shot('popout');
+  await b.editor();
+  await b.until(() => box('video'), '0,60,360,180');
+  const saved = () => run("return browser.storage.local.get('site:localhost').then((all) => { const e = all['site:localhost'].edits.find((x) => '--tdm-popout' in x.props); return e ? JSON.stringify(e.props) : ''; })");
+  await b.until(saved, /"left":"0px","top":"60px"/);
+  assert.match(await run("return document.querySelector('#history li').textContent"), /Popout moved/);
+  await b.page();
+  const handle = await run("const r = [...document.querySelectorAll('html > tdm-overlay')].find((e) => e.style.cursor.includes('resize')).getBoundingClientRect(); return [Math.round(r.left + 9), Math.round(r.top + 9)]");
+  await shot('popout-corner');
+  await b.driver.actions().move({ x: handle[0], y: handle[1], origin: Origin.VIEWPORT }).press().move({ x: handle[0] + 50, y: handle[1], origin: Origin.VIEWPORT }).move({ x: handle[0] + 180, y: handle[1] + 10, origin: Origin.VIEWPORT }).release().perform();
+  await b.editor();
+  await b.until(() => box('video'), '0,60,540,190');
+  await b.until(saved, /"width":"540px"/);
+  await run("document.getElementById('undo').click()");
+  await b.until(() => box('video'), '0,60,360,180');
+  await inPage(() => { if (window === top) location.reload(); });
+  await new Promise((r) => setTimeout(r, 700));
+  await b.until(() => box('video'), '0,60,360,180');
+
+  await b.page();
+  const bar = await run("const r = [...document.querySelectorAll('html > tdm-overlay')].find((e) => e.style.display === 'flex' && e.getBoundingClientRect().left < 5).getBoundingClientRect(); return [Math.round(r.right - 10), Math.round(r.top + 10)]");
+  await b.driver.actions().move({ x: bar[0], y: bar[1], origin: Origin.VIEWPORT }).click().perform();
+  await b.editor();
+  await b.until(saved, '');
+  await scroll(0);
+  await b.until(() => box('video'), home);
+  await b.until(() => run("return document.querySelector('#actions [data-preset=popout]').ariaPressed"), 'false');
+
+  await pick(...await center('#stubborn'));
+  await click('#actions [data-preset=popout]');
+  await b.until(() => box('stubborn'), [view[0] - 496, view[1] - 286, 480, 270].join());
+  await b.until(() => inPage(() => { const r = document.querySelector('#stubborn video')?.getBoundingClientRect(); return r && [r.width, r.height].map(Math.round).join(); }).then(([one]) => one), '480,270');
+  const stubborn = async (dx, dy) => {
+    await b.page();
+    const [cx, cy] = await run("const r = [...document.querySelectorAll('html > tdm-overlay')].filter((e) => e.style.cursor.includes('resize')).at(-1).getBoundingClientRect(); return [Math.round(r.left + 9), Math.round(r.top + 9)]");
+    await b.driver.actions().move({ x: cx, y: cy, origin: Origin.VIEWPORT }).press().move({ x: cx + 9, y: cy + 9, origin: Origin.VIEWPORT }).move({ x: cx + dx, y: cy + dy, origin: Origin.VIEWPORT }).release().perform();
+    await b.editor();
+  };
+  const ratio = async () => {
+    await b.page();
+    const [rx, ry] = await run("const r = [...document.querySelectorAll('html > tdm-overlay')].filter((e) => e.style.display === 'flex').at(-1).getBoundingClientRect(); return [Math.round(r.right - 78), Math.round(r.top + 10)]");
+    await shot('ratio');
+    await b.driver.actions().move({ x: rx, y: ry, origin: Origin.VIEWPORT }).click().perform();
+    await b.editor();
+  };
+  await ratio();
+  await b.until(saved, /"--tdm-ratio":"free"/);
+  await stubborn(80, 0);
+  await b.until(() => box('stubborn'), [view[0] - 416, view[1] - 286, 400, 270].join());
+  await ratio();
+  await b.until(() => box('stubborn'), [view[0] - 416, view[1] - 241, 400, 225].join());
+  await b.until(saved, /"--tdm-ratio":"keep"/);
+  assert.doesNotMatch(await saved(), /height/);
+  await click('#actions [data-preset=popout]');
+  await b.until(saved, '');
+
+  await scroll(500);
+  await pick(...await center('#embed'));
+  await click('#actions [data-preset=popout]');
+  await b.until(() => box('embed'), [view[0] - 316, view[1] - 96, 300, 80].join());
+  await b.until(saved, /--tdm-popout/);
+  await click('#actions [data-preset=popout]');
+  await b.until(saved, '');
+  await click('#done');
 });
 
 test('sizes make small elements bigger and can be taken back', async () => {
@@ -800,14 +1349,14 @@ test('sizes make small elements bigger and can be taken back', async () => {
   await fill('wide');
   await b.until(() => pressed('wide'), 'true');
   assert.equal(await value('size-width'), '900px');
-  const row = (prop) => run("return document.querySelector(`#layout [data-prop=${arguments[0]}] input`).value", prop);
+  const row = (prop) => run("return document.querySelector(`:is(#place, #layout) [data-prop=${arguments[0]}] input`).value", prop);
   assert.equal(await row('width'), '100%');
-  await run("const i = document.querySelector('#layout [data-prop=width] input'); i.value = '250'; i.dispatchEvent(new Event('change'))");
+  await run("const i = document.querySelector('#place [data-prop=width] input'); i.value = '250'; i.dispatchEvent(new Event('change'))");
   await b.until(() => pressed('wide'), 'false');
   assert.equal(await pressed('wide'), 'false');
-  assert.equal(await row('max-width'), '');
+  assert.equal(await row('max-width'), 'none');
   const before = await edits();
-  await run("document.getElementById('delete').click()");
+  await run("document.getElementById('delete').click(); scrollTo(0, 0)");
   await b.until(edits, before - 1);
 });
 
@@ -832,6 +1381,7 @@ test('changes apply to children, move to the parent and come back with undo', as
 
   const look = (selector) => run('return getComputedStyle(document.querySelector(arguments[0])).backgroundColor', selector);
   const hover = async (css) => b.driver.actions().move({ origin: await b.driver.findElement({ css }) }).perform();
+  await run('scrollTo(0, 0)');
   const chosen = await look('[data-inside=""]');
   await hover('[data-inside=children]');
   await b.until(async () => ![none, chosen].includes(await look('[data-inside=children]')), true);

@@ -65,8 +65,11 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
   function editToCss(edit) {
     const selector = (edit.selector || '').trim();
     if (edit.enabled === false || !selector || unsafe(selector)) return '';
+    const { float } = TDM;
+    const popout = float.isPopout(edit.props);
     const declarations = Object.entries(edit.props || {})
-      .filter(([prop, value]) => /^[a-z-]+$/.test(prop) && value && !/;/.test(value))
+      .filter(([prop]) => prop !== float.STUCK && (!popout || (prop !== float.POPOUT && !float.PLACE.includes(prop)))) // content/floats.js places it.
+      .filter(([prop, value]) => /^-{0,2}[a-z][\w-]*$/i.test(prop) && value && !/;/.test(value))
       .concat(splitDeclarations(edit.cssOff ? '' : edit.css || ''))
       .filter(([, value]) => !unsafe(value))
       .map(([prop, value]) => `  ${prop}: ${resolve(value)} !important;`);
@@ -87,7 +90,8 @@ img[data-tt="Sidebar_Sidebar_TikTokStudioLogo"], img[data-tt="Sidebar_Sidebar_Ti
     `:root, ::backdrop {\n${Object.entries(palette).map(([k, v]) => `  --tdm-${k}: ${v};`).join('\n')}\n}\n`;
 
   function buildCss({ palette, active, keepDark, host, path, edits, dimMedia }) {
-    const own = (dimMedia ? MEDIA_CSS : '') + edits.filter((e) => matchesPath(e.path, path)).map(editToCss).join('');
+    const here = edits.filter((e) => matchesPath(e.path, path));
+    const own = (dimMedia ? MEDIA_CSS : '') + (here.some(TDM.float.kind) ? TDM.float.CSS : '') + here.map(editToCss).join('');
     if (!active && !own) return '';
     return paletteCss(palette) + (active ? BASE_CSS + (keepDark ? '' : BRIGHT_PAGE_CSS) + (PRESETS[host] || '') : '') + own;
   }

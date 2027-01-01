@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../../extension/lib/float.js';
 import '../../extension/lib/rules.js';
 import '../../extension/lib/palettes.js';
 import '../../extension/lib/selector.js';

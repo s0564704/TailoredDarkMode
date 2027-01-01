@@ -21,7 +21,7 @@
       <label title="Leaves the page as it is, apart from your own edits"><input type="radio" name="mode" value="off"><span>Off</span></label>
     </div>
     <p id="own-dark" hidden>This page has its own dark colors. Choose Force to use your palette instead.</p>
-    <button id="pick" class="primary" data-icon="pick"><span id="pick-label">Pick element</span><kbd>Alt+Shift+P</kbd></button>
+    <button id="pick" class="primary" data-icon="pick"><span id="pick-label">Pick element</span><kbd>Alt+Q</kbd></button>
     <p id="status" role="status"></p>
   </header>
 
@@ -52,8 +52,49 @@
       </div>
     </section>
 
-    <section><h2>Actions</h2><div id="actions" class="tiles"></div></section>
-    <section><h2>Style as</h2><div id="roles" class="tiles"></div></section>
+    <section>
+      <div class="bar head"><h2>Actions</h2>
+        <button class="link" data-restore="actions" title="Bring back the built-in ones you changed or removed" hidden>Restore defaults</button>
+        <button class="link" data-arrange="actions" aria-pressed="false" title="Change or remove">Edit</button></div>
+      <div id="actions" class="tiles"></div>
+    </section>
+    <section>
+      <div class="bar head"><h2>Style as</h2>
+        <button class="link" data-restore="styles" title="Bring back the built-in ones you changed or removed" hidden>Restore defaults</button>
+        <button class="link" data-arrange="styles" aria-pressed="false" title="Change or remove">Edit</button></div>
+      <div id="roles" class="tiles"></div>
+    </section>
+    <form id="preset-form" autocomplete="off" hidden>
+      <h2 id="preset-title"></h2>
+      <p id="preset-note" class="note"></p>
+      <label class="stack"><span>Name</span><input id="preset-name" type="text" maxlength="40"></label>
+      <div id="preset-body">
+        <div class="segmented" role="radiogroup" aria-label="How to edit it">
+          <label><input type="radio" name="preset-mode" value="controls" checked><span>Controls</span></label>
+          <label><input type="radio" name="preset-mode" value="css"><span>CSS</span></label>
+        </div>
+        <div id="preset-controls">
+          <div id="preset-place" class="place"></div>
+          <p class="sub">Colors and border</p>
+          <div id="preset-colors"></div>
+          <details id="preset-more"><summary>Outline and icons</summary><div id="preset-colors-more"></div></details>
+          <details id="preset-corners-box"><summary>Corners</summary><div id="preset-corners"></div></details>
+          <details id="preset-layout-box"><summary>More size, position and effects</summary><div id="preset-layout"></div></details>
+          <p id="preset-rest" class="note"></p>
+        </div>
+        <textarea id="preset-css" rows="6" spellcheck="false" aria-label="CSS" aria-describedby="preset-hints" placeholder="background-color: @surface;&#10;border-radius: 8px;" hidden></textarea>
+      </div>
+      <ul id="preset-hints" class="hints" aria-live="polite"></ul>
+      <div class="row">
+        <button id="preset-delete" type="button">Remove</button>
+        <button id="preset-cancel" type="button">Cancel</button>
+        <button id="preset-save">Save</button>
+      </div>
+    </form>
+    <section>
+      <h2>Position and size</h2>
+      <div id="place" class="place"></div>
+    </section>
     <section>
       <h2>Colors and border</h2>
       <div id="colors"></div>
@@ -67,10 +108,11 @@
     </section>
 
     <section class="advanced">
-      <details id="layout-box"><summary>Size and position <b class="badge"></b></summary><div id="layout"></div></details>
+      <details id="corners-box"><summary>Corners <b class="badge"></b></summary><div id="corners"></div></details>
+      <details id="layout-box"><summary>More size and position <b class="badge"></b></summary><div id="layout"></div></details>
       <details id="css-box"><summary>Custom CSS <b class="badge"></b></summary>
         <textarea id="css" rows="3" spellcheck="false" aria-label="Custom CSS" aria-describedby="css-hints" placeholder="letter-spacing: 1px; color: @muted;"></textarea>
-        <ul id="css-hints" aria-live="polite"></ul>
+        <ul id="css-hints" class="hints" aria-live="polite"></ul>
         <div class="row">
           <button id="css-toggle" disabled>Remove</button>
           <button id="css-clear" title="Empty the field" disabled>Clear</button>
@@ -91,8 +133,11 @@
   </main>
 
   <div id="home">
-    <label id="media" title="Pictures, videos, animations and canvases on this site">
+    <label id="media" class="switch-row" title="Pictures, videos, animations and canvases on this site">
       <span>Dim pictures and videos</span><kbd>Alt+Shift+D</kbd><input type="checkbox" id="dim-media" class="switch">
+    </label>
+    <label id="bars-row" class="switch-row" title="Move, resize, ratio and put back. Without this they appear while you hold Ctrl on the page">
+      <span>Always show popout bars</span><kbd>hold Ctrl</kbd><input type="checkbox" id="bars" class="switch">
     </label>
     <section>
       <h2>Edits on this site</h2>
@@ -119,7 +164,7 @@
       </details>
       <details>
         <summary>Backup</summary>
-        <p class="credit">All edits of this site as one file.</p>
+        <p class="credit">All edits of this site as one file, with your own actions and styles.</p>
         <div class="row">
           <button id="export">Export edits</button>
           <button id="import">Import edits</button>
@@ -134,6 +179,7 @@
   <script src="../lib/palettes.js"></script>
   <script src="../lib/border.js"></script>
   <script src="../lib/size.js"></script>
+  <script src="../lib/float.js"></script>
   <script src="../lib/presets.js"></script>
   <script src="../lib/color.js"></script>
   <script src="../lib/history.js"></script>

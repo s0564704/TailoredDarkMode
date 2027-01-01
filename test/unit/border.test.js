@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../../extension/lib/palettes.js';
 import '../../extension/lib/border.js';
 import '../../extension/lib/size.js';
+import '../../extension/lib/float.js';
 import '../../extension/lib/presets.js';
 import '../../extension/lib/rules.js';
 
