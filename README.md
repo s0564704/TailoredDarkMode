@@ -18,9 +18,13 @@ Firefox extension. Bright pages get an automatic dark base; whatever it misses c
 
 ## Try it
 
-1. Open `about:debugging#/runtime/this-firefox`
-2. "Load Temporary Add-on…" and choose `extension/manifest.json`
-3. Click the toolbar icon to open the sidebar
+1. Download the files: **Code → Download ZIP** on GitHub and unpack it, or
+   `git clone https://github.com/s0564704/TailoredDarkMode.git`
+2. Open `about:debugging#/runtime/this-firefox` in Firefox 142 or newer
+3. "Load Temporary Add-on…" and choose `extension/manifest.json` in the downloaded folder
+4. Click the toolbar icon to open the sidebar
+
+To update, download again or run `git pull`, then click "Reload" in `about:debugging`.
 
 A temporary add-on is gone after a Firefox restart, and its edits may be too, so export them first.
 For a permanent install the package from `npm run build` has to be signed at addons.mozilla.org ("On your own" = unlisted).
