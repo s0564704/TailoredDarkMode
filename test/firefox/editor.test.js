@@ -30,6 +30,12 @@ before(async () => {
         <section id="embed"><iframe class="advert" src="/inner" width="300" height="80"></iframe></section>
         <svg class="logo" width="40" height="40"><path d="M0 0h40v40H0z"/></svg>
         <div class="css-1x2y3z" id="generated1x2y3z">no stable name</div><div>other</div>`,
+      '/stylex': `<style>body{margin:0;background:#fff} .xixxii4{position:fixed} .x1vjfegm{top:0;left:0;width:200px;height:100vh}
+          .xeuugli{min-width:0} .xplsfxv{padding:8px} .x5yr21d{height:100%;box-sizing:border-box}</style>
+        <div id="mount_0_0_4N"><div class="x9f619 x1n2onr6 xeuugli"><div class="xeuugli xvbhtw8">
+          <div class="xixxii4 x1vjfegm xplsfxv xeuugli"><div class="x5yr21d xplsfxv xwhkkir xeuugli"><div class="xeuugli">Home</div><div class="xeuugli">Search</div></div></div>
+          <div class="xeuugli xplsfxv xwhkkir" style="margin-left:220px"><div class="xplsfxv xwhkkir xeuugli" id="post">Post</div><p class="xlarge">text</p></div>
+        </div></div></div>`,
       '/other': '<div class="css-1x2y3z-DivCard">other</div>',
     },
   });
@@ -261,4 +267,47 @@ test('redo brings back what was undone, until something new is changed', async (
   await act('wide', '#undo', 'false');
   await act('invert');
   await b.until(disabled('redo'), true);
+});
+
+test('a border goes on one side of a navbar that has only generated classes', async () => {
+  await b.open('/stylex');
+  const nav = '.xixxii4 > div';
+  const widths = async () => {
+    await b.page();
+    return run(`return [...document.querySelectorAll('div')].filter((d) => !d.matches(arguments[0]) && getComputedStyle(d).borderWidth !== '0px').length
+      + ' ' + getComputedStyle(document.querySelector(arguments[0])).borderWidth`, nav);
+  };
+  const press = async (side, state) => {
+    await b.editor();
+    await run('document.querySelector(`.sides [data-side=${arguments[0]}]`).click()', side);
+    await b.until(() => run('return document.querySelector(`.sides [data-side=${arguments[0]}]`).ariaPressed', side), state);
+  };
+  const [x] = await center(nav);
+  await pick(x, 400);
+  const selector = await value('selector');
+  assert.doesNotMatch(selector, /\.x|mount/);
+  await b.page();
+  assert.equal(await run('const all = document.querySelectorAll(arguments[0]); return all.length === 1 && all[0].matches(arguments[1])', selector, nav), true);
+
+  await press('right', 'true');
+  await run("document.documentElement.style.width = '330px'; document.querySelector('.sides').scrollIntoView({ block: 'center' })");
+  await shot('border');
+  assert.equal(await run("return document.querySelector('#edits li:last-child strong').textContent"), 'border right');
+  await b.until(widths, '0 0px 1px 0px 0px');
+  assert.equal(await b.css(nav, 'border-right-style'), 'solid');
+  assert.equal(await b.css(nav, 'border-right-color'), 'rgb(59, 63, 76)');
+  await press('right', 'false');
+  await b.until(widths, '0 0px');
+
+  await b.editor();
+  await run("document.querySelector('#roles [data-preset=\"Border only\"]').click()");
+  await b.until(widths, '0 1px');
+  await b.editor();
+  await run("document.querySelector('#roles [data-preset=\"Border only\"]').click()");
+  await b.until(widths, '0 0px');
+
+  await b.editor();
+  await run("document.getElementById('use-similar').click()");
+  await b.until(() => run("return document.getElementById('count').textContent"), /^[12] match/);
+  await run("document.documentElement.style.width = ''");
 });

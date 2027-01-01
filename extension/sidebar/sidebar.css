@@ -73,6 +73,11 @@ section { margin-bottom: 20px; }
 .prop.set .reset { visibility: visible; }
 .prop .reset:hover { color: var(--tdm-danger); }
 
+.sides { display: flex; gap: 4px; margin: 4px 28px 0 90px; }
+.sides button { flex: 1; display: grid; place-items: center; padding: 5px 0; color: var(--tdm-muted); border-color: transparent; }
+.sides button:hover { color: var(--tdm-text); }
+.sides [aria-pressed="true"], .sides [aria-pressed="true"]:hover:not(:disabled) { background: var(--tint); border-color: var(--tdm-accent); color: var(--tdm-accent); }
+
 .dot {
   flex: none; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--tdm-border-strong);
   background: var(--dot, none), repeating-conic-gradient(#fff 0 25%, #999 0 50%) 0 0 / 8px 8px;

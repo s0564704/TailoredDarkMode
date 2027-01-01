@@ -48,7 +48,7 @@ test('import drops broken entries', () => {
 
 test('tells stable names from generated ones', () => {
   for (const ok of ['card', 'btn-primary', 'form__input', 'col-12', 'h2', 'DivContainer']) assert.ok(S.isStable(ok), ok);
-  for (const bad of ['css-1x2y3z', 'sc-bdVaJa', 'e1abc2d3', 'id-48213', 'active', 'is-open', 'w-1/2']) assert.ok(!S.isStable(bad), bad);
+  for (const bad of ['css-1x2y3z', 'sc-bdVaJa', 'e1abc2d3', 'id-48213', 'active', 'is-open', 'w-1/2', 'mount_0_0_4N']) assert.ok(!S.isStable(bad), bad);
 });
 
 test('uses the stable part of generated class names', () => {
@@ -56,4 +56,13 @@ test('uses the stable part of generated class names', () => {
   assert.equal(S.classToSelector('Button_root__a1B2c'), '[class*="Button_root__"]');
   assert.equal(S.classToSelector('block__element'), '.block__element');
   assert.equal(S.classToSelector('css-1x2y3z'), null);
+});
+
+test('recognises StyleX classes by the company they keep', () => {
+  for (const atomic of ['x9f619', 'xeuugli xvbhtw8 xixxii4', 'html-div x1n2onr6 xplsfxv xwhkkir', 'x78zum5 xzzcqpx']) {
+    assert.ok(S.isAtomic(atomic.split(' ')), atomic);
+  }
+  for (const words of ['xlarge', 'xbox-card xlarge', 'btn xsmall', 'xeuugli', 'card wide x9f619', '']) {
+    assert.ok(!S.isAtomic(words.split(' ')), words);
+  }
 });

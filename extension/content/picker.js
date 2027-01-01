@@ -4,7 +4,7 @@
     'color', 'background-color', 'border-color', 'outline-color', 'fill', 'stroke', 'box-shadow',
     'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'padding', 'margin',
     'font-size', 'border-radius', 'display', 'position', 'top', 'right', 'bottom', 'left',
-    'z-index', 'overflow', 'opacity', 'visibility',
+    'border-width', 'border-style', 'z-index', 'overflow', 'opacity', 'visibility',
   ];
   const BLOCKED = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick', 'contextmenu', 'touchstart', 'touchend', 'submit'];
 
@@ -40,7 +40,7 @@
       show(el) {
         const r = el.getBoundingClientRect();
         css(box, { display: 'block', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-        label.textContent = `${selector.similar(el)}  ${Math.round(r.width)}×${Math.round(r.height)}`;
+        label.textContent = `${selector.named(el)}  ${Math.round(r.width)}×${Math.round(r.height)}`;
         const top = r.top > 26 ? r.top - 24 : Math.min(r.bottom + 4, innerHeight - 24);
         css(label, { display: 'block', left: `${Math.max(0, Math.min(r.left, innerWidth - label.offsetWidth))}px`, top: `${Math.max(0, top)}px` });
       },

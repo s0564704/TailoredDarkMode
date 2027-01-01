@@ -3,6 +3,9 @@
   const CSS_MODULE = /^([A-Za-z][\w-]*?__)[A-Za-z0-9_-]{5,}$/;
   const STATE = /^(?:is-|has-)?(?:active|hover|hovered|focus|focused|focus-visible|selected|open|opened|closed|disabled|loading|visible|hidden|checked|pressed|expanded)$/i;
 
+  const STYLEX = /^x[a-z0-9]{4,7}$/;
+  const LANDMARK = /^(?:body|nav|main|aside)$/;
+
   const mixesLettersAndDigits = (s) =>
     s.split(/[-_]/).some((part) => part.length >= 5 && /\d/.test(part) && /[a-z]/i.test(part) && !/^[a-z]+\d{1,3}$/i.test(part));
 
@@ -10,7 +13,7 @@
     return name.length > 1 && name.length <= 60
       && /^[A-Za-z_][\w-]*$/.test(name)
       && !/^(?:css|sc|jsx|jss|emotion|svelte|radix|headlessui|mui)-/.test(name)
-      && !/\d{4,}/.test(name)
+      && !/\d{4,}|_\d+_\d+_/.test(name)
       && !STATE.test(name)
       && !mixesLettersAndDigits(name);
   }
@@ -22,6 +25,12 @@
     const module = CSS_MODULE.exec(name);
     if (module && /[A-Z\d]/.test(name.slice(module[1].length))) return `[class*="${module[1]}"]`;
     return isStable(name) ? `.${name}` : null;
+  }
+
+  // One StyleX name can look like a word (xeuugli), a whole list of them does not.
+  function isAtomic(names) {
+    const atoms = names.filter((name) => STYLEX.test(name));
+    return atoms.length * 2 > names.length && (atoms.length > 2 || atoms.some(mixesLettersAndDigits));
   }
 
   const quote = (v) => `"${v.replace(/["\\]/g, '\\$&')}"`;
@@ -39,9 +48,16 @@
     return i < 0 ? 9 : i;
   };
 
-  const classes = (el) => [...new Set([...el.classList].map(classToSelector).filter(Boolean))].slice(0, 3);
+  function ownClasses(el) {
+    const names = [...el.classList];
+    const atomic = names.some((name) => STYLEX.test(name))
+      && [el, el.parentElement, el.firstElementChild].some((near) => near && isAtomic([...near.classList]));
+    return atomic ? names.filter((name) => !STYLEX.test(name)) : names;
+  }
 
-  function similar(el) {
+  const classes = (el) => [...new Set(ownClasses(el).map(classToSelector).filter(Boolean))].slice(0, 3);
+
+  function named(el) {
     const tag = CSS.escape(el.localName);
     const own = classes(el);
     const attrs = attributes(el);
@@ -51,6 +67,12 @@
     if (!parent || parent === el.ownerDocument.documentElement) return tag;
     const anchor = [...attributes(parent), ...classes(parent)][0];
     return anchor ? `${anchor} > ${tag}` : tag;
+  }
+
+  // Without any name "similar" would be every div of the page, so take the siblings instead.
+  function similar(el) {
+    const name = named(el);
+    return /^(?:div|span)$/.test(name) ? single(el).replace(/:nth-of-type\(\d+\)$/, '') : name;
   }
 
   function single(el) {
@@ -72,7 +94,8 @@
       const siblings = node.parentElement
         ? [...node.parentElement.children].filter((c) => c.localName === node.localName) : [];
       const step = siblings.length > 1 ? `${name}:nth-of-type(${siblings.indexOf(node) + 1})` : name;
-      if (unique(step + tail)) return step + tail;
+      // Other positions may be unique now and match more once the page has loaded further content.
+      if (LANDMARK.test(node.localName) && unique(step + tail)) return step + tail;
       tail = ` > ${step}${tail}`;
     }
     return tail.slice(3);
@@ -87,6 +110,6 @@
   }
 
   globalThis.TDM = Object.assign(globalThis.TDM || {}, {
-    selector: { isStable, classToSelector, single, similar, deepRoots },
+    selector: { isStable, isAtomic, classToSelector, single, similar, named, deepRoots },
   });
 })();

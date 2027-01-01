@@ -12,6 +12,7 @@
     invert: { label: 'Invert', done: 'inverted', hint: 'For dark logos and images', props: { filter: 'invert(1) hue-rotate(180deg)' } },
   };
   const STYLES = Object.fromEntries(Object.entries(TDM.ROLES).map(([label, props]) => [label, { label, done: label, props }]));
+  STYLES['Border only'].draws = true;
 
   const applied = (props, preset) => Object.entries(preset.props).every(([k, v]) => props[k] === v);
   const covers = (big, small) => big !== small && Object.keys(small.props).every((k) => k in big.props);
@@ -23,23 +24,28 @@
   }
 
   function toggle(props, preset, computed = {}) {
+    const on = applied(props, preset);
+    if (preset.draws) return TDM.border.set(props, 'color', on ? '' : preset.props['border-color'], computed);
     const next = { ...props };
-    if (applied(props, preset)) {
+    if (on) {
       for (const prop of Object.keys(preset.props)) delete next[prop];
       if (preset.lifts && next.position === 'relative') delete next.position;
-      return next;
+      return TDM.border.sync(next);
     }
     for (const prop of preset.clears || []) delete next[prop];
     Object.assign(next, preset.props);
     if (preset.lifts && !next.position && computed.position === 'static') next.position = 'relative';
-    return next;
+    return TDM.border.sync(next);
   }
 
   function describe({ props, css }) {
     const names = [[ACTIONS, active(props, ACTIONS)], [STYLES, active(props, STYLES)]]
       .flatMap(([presets, ids]) => ids.map((id) => presets[id]));
     const covered = new Set(names.flatMap((preset) => Object.keys(preset.props)));
-    const rest = Object.keys(props).filter((prop) => !covered.has(prop)).length + (css.trim() ? 1 : 0);
+    const border = TDM.border.describe(props);
+    if (border && !(border === 'border' && names.includes(STYLES['Border only']))) names.push({ done: border });
+    const isBorder = (prop) => border && /^border-(?!radius)/.test(prop);
+    const rest = Object.keys(props).filter((prop) => !covered.has(prop) && !isBorder(prop)).length + (css.trim() ? 1 : 0);
     const more = rest ? [`${names.length ? '+' : ''}${rest} ${rest === 1 ? 'change' : 'changes'}`] : [];
     return [...names.map((preset) => preset.done), ...more];
   }

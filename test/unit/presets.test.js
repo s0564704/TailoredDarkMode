@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/palettes.js';
+import '../../extension/lib/border.js';
 import '../../extension/lib/presets.js';
 
 const { ACTIONS, STYLES, active, toggle, describe } = globalThis.TDM.presets;

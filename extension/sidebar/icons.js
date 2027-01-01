@@ -12,6 +12,11 @@ const ICONS = {
   wide: 'M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3',
   clear: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 15l6-6',
   invert: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 8h7M12 12h9M12 16h7',
+  'border-all': 'M4 4h16v16H4z',
+  'border-left': 'M4 4v16M12 4h.01M20 4h.01M20 12h.01M12 20h.01M20 20h.01',
+  'border-right': 'M20 4v16M4 4h.01M12 4h.01M4 12h.01M4 20h.01M12 20h.01',
+  'border-top': 'M4 4h16M4 12h.01M20 12h.01M4 20h.01M12 20h.01M20 20h.01',
+  'border-bottom': 'M4 20h16M4 4h.01M12 4h.01M20 4h.01M4 12h.01M20 12h.01',
 };
 
 function icon(name) {

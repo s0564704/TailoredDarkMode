@@ -21,6 +21,7 @@ Turn off other dark mode extensions and userscripts on the same pages.
 - **Parent** selects the element around the picked one. Use it when something is hidden but its box stays, for example around embedded frames.
 - **Actions**: Remove, Hide (keeps the space), Dim, Stick to top, Unstick, To front, Full width, No backdrop, Invert. Click again to undo one.
 - **Style as** sets several colors at once. Single colors take a palette slot or a custom value.
+- **Border**: the buttons under the border color put a 1px line on all sides or on single ones. A color alone also draws a border if there is none.
 - **Size and position**, **Custom CSS** and **Selector and path** are folded away below.
 - **Custom CSS** takes any declarations. `@text`, `@surface` etc. are palette slots. Dark logo image: use Invert.
 - **Save and close** closes the editor. Changes are also stored as you make them; reopen an edit from the list below.
@@ -43,6 +44,7 @@ change the hex values and the name, and import it again.
 - `extension/lib/palettes.js`: palettes and roles
 - `extension/lib/palette-file.js`: palette import and export
 - `extension/lib/presets.js`: the action and style shortcuts
+- `extension/lib/border.js`: borders per side
 - `extension/lib/color.js`: which color becomes which slot
 - `extension/lib/rules.js`: base CSS, site presets, edits to CSS
 - `extension/content/engine.js`: rewrites the page's stylesheets

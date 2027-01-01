@@ -1,8 +1,9 @@
-const { presets, rules, store, paletteFile } = TDM;
+const { presets, border, rules, store, paletteFile } = TDM;
 const $ = (id) => document.getElementById(id);
 
 const MAIN_COLORS = { 'background-color': 'Background', color: 'Text', 'border-color': 'Border' };
 const MORE_COLORS = { 'outline-color': 'Outline', fill: 'Icon fill', stroke: 'Icon stroke' };
+const BORDER_SIDES = { all: 'All sides', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 const LENGTHS = [
   'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'padding', 'margin',
   'font-size', 'border-width', 'border-radius', 'top', 'right', 'bottom', 'left',
@@ -59,8 +60,10 @@ function changeEdit(change) {
 }
 
 function setProp(prop, value) {
+  const [, part] = /^border-(color|width|style)$/.exec(prop) || [];
   return changeEdit((e) => {
-    if (value) e.props[prop] = value;
+    if (part) e.props = border.set(e.props, part, value, picked?.computed);
+    else if (value) e.props[prop] = value;
     else delete e.props[prop];
   });
 }
@@ -152,8 +155,9 @@ function onChoicesKey(e) {
 function colorRow([prop, label]) {
   const value = edit.props[prop] || '';
   const isCustom = value && !value.startsWith('@') && value !== 'transparent';
+  const drawn = prop === 'border-color' && border.sides(edit.props).length;
   const select = colorDropdown(label, [
-    { value: '', text: 'unchanged', color: picked?.computed[prop] },
+    drawn ? { value: '', text: 'default', color: slotColor('@border') } : { value: '', text: 'unchanged', color: picked?.computed[prop] },
     ...Object.entries(palettes[paletteName].colors).map(([name, color]) => ({ value: `@${name}`, text: name, color })),
     { value: 'transparent', text: 'transparent' },
     { value: 'custom', text: 'custom…', color: isCustom ? value : RAINBOW },
@@ -173,6 +177,25 @@ function colorRow([prop, label]) {
     if (ok) setProp(prop, text.value).then(renderProps);
   });
   return propRow(prop, label, [wheel, select, text]);
+}
+
+function borderSides() {
+  const on = border.sides(edit.props);
+  const group = element('div', { className: 'sides' }, ...Object.entries(BORDER_SIDES).map(([side, label]) => {
+    const button = element('button', { title: label }, icon(`border-${side}`));
+    button.dataset.side = side;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', side === 'all' ? on.length === 4 : on.includes(side));
+    button.addEventListener('click', async () => {
+      await changeEdit((e) => { e.props = border.toggle(e.props, side); });
+      renderProps();
+      document.querySelector(`.sides [data-side="${side}"]`)?.focus();
+    });
+    return button;
+  }));
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Border sides');
+  return group;
 }
 
 function layoutRow([prop, choices]) {
@@ -237,7 +260,7 @@ function renderBadges() {
 function renderProps() {
   if (!edit) return;
   const focused = document.activeElement?.closest('.prop')?.dataset.prop;
-  $('colors').replaceChildren(...Object.entries(MAIN_COLORS).map(colorRow));
+  $('colors').replaceChildren(...Object.entries(MAIN_COLORS).map(colorRow), borderSides());
   $('colors-more').replaceChildren(...Object.entries(MORE_COLORS).map(colorRow));
   $('layout').replaceChildren(...Object.entries(LAYOUT_PROPS).map(layoutRow));
   renderTiles();
@@ -365,7 +388,8 @@ function onPicked(info, frameId) {
   picked = { ...info, frameId };
   edit = site.edits.find((e) => e.selector === info.single)
     || site.edits.find((e) => e.selector === info.similar)
-    || { id: crypto.randomUUID(), selector: /[.[#]/.test(info.similar) ? info.similar : info.single, path: '', enabled: true, props: {}, css: '' };
+    || { id: crypto.randomUUID(), selector: /[.[#]/.test(info.similar) && !info.single.startsWith(info.similar) ? info.similar : info.single, path: '', enabled: true, props: {}, css: '' };
+  picked.computed = border.original(picked.computed, edit.props);
   renderEditor();
   renderSite();
 }
